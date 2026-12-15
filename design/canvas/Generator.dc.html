@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PassVault — Password generator</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{text-decoration:none}
+button,input{font-family:inherit}
+</style>
+</helmet>
+<div style="{{ vars }}width:540px;height:720px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;background:var(--sf);color:var(--tx);font-family:'Inter',system-ui,sans-serif;font-size:13px">
+
+<header style="height:60px;flex:none;display:flex;align-items:center;gap:14px;padding:0 22px;border-bottom:1px solid var(--ln)">
+  <div style="flex:1;font-size:17px;font-weight:600">Password generator</div>
+  <a href="Main.dc.html" aria-label="Close" style="width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--tx)">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+  </a>
+</header>
+
+<div style="flex:1;min-height:0;overflow:auto;padding:20px 22px;display:flex;flex-direction:column;gap:18px;background:var(--bg)">
+
+  <div style="display:flex;padding:4px;border-radius:12px;background:var(--ln);gap:4px">
+    <button type="button" onClick="{{ setChars }}" style="flex:1;height:36px;border:0;border-radius:9px;font-size:13.5px;cursor:pointer;{{ tabChars }}">Characters</button>
+    <button type="button" onClick="{{ setPhrase }}" style="flex:1;height:36px;border:0;border-radius:9px;font-size:13.5px;cursor:pointer;{{ tabPhrase }}">Passphrase</button>
+  </div>
+
+  <div style="background:var(--sf);border:1px solid var(--ln);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:14px">
+    <div style="min-height:70px;display:flex;flex-wrap:wrap;align-content:flex-start;font-family:'JetBrains Mono',monospace;font-size:22px;line-height:1.45;word-break:break-all">
+      <sc-for list="{{ chars }}" as="ch" hint-placeholder-count="20">
+        <span style="color:{{ ch.col }}">{{ ch.c }}</span>
+      </sc-for>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <div style="flex:1;height:6px;border-radius:3px;background:var(--ln);overflow:hidden"><div style="height:6px;width:{{ pct }}%;background:{{ barC }}"></div></div>
+      <div style="font-size:12.5px;font-weight:600;color:var(--tx)">{{ lab }}</div>
+      <div style="font-size:12.5px;color:var(--mu)">{{ bits }} bits</div>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center">
+      <button type="button" onClick="{{ regen }}" style="height:38px;padding:0 16px;border-radius:10px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);display:flex;align-items:center;gap:8px;font-weight:500;cursor:pointer">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.5-3M4 5v4h4M4 13a8 8 0 0 0 14.5 3M20 19v-4h-4"/></svg>
+        Regenerate
+      </button>
+      <button type="button" onClick="{{ copy }}" style="height:38px;padding:0 16px;border-radius:10px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);display:flex;align-items:center;gap:8px;font-weight:500;cursor:pointer">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+        Copy
+      </button>
+      <sc-if value="{{ copied }}" hint-placeholder-val="{{ false }}"><span style="font-size:12.5px;color:var(--at);font-weight:600">Copied · clears in 12 s</span></sc-if>
+    </div>
+  </div>
+
+  <sc-if value="{{ isChars }}" hint-placeholder-val="{{ true }}">
+    <div style="background:var(--sf);border:1px solid var(--ln);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:16px">
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:baseline">
+          <label for="len" style="font-size:13px;font-weight:600">Length</label>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:500">{{ length }}</div>
+        </div>
+        <input id="len" type="range" min="8" max="128" value="{{ length }}" onInput="{{ onLen }}" style="width:100%;margin:10px 0 0;accent-color:var(--ac)">
+      </div>
+      <label style="display:flex;align-items:center;gap:12px;font-size:13.5px"><input type="checkbox" checked="{{ upper }}" onChange="{{ tUpper }}" style="width:18px;height:18px;accent-color:var(--ac)">Uppercase <span style="color:var(--mu)">A–Z</span></label>
+      <label style="display:flex;align-items:center;gap:12px;font-size:13.5px"><input type="checkbox" checked="{{ lower }}" onChange="{{ tLower }}" style="width:18px;height:18px;accent-color:var(--ac)">Lowercase <span style="color:var(--mu)">a–z</span></label>
+      <label style="display:flex;align-items:center;gap:12px;font-size:13.5px"><input type="checkbox" checked="{{ digits }}" onChange="{{ tDigits }}" style="width:18px;height:18px;accent-color:var(--ac)">Digits <span style="color:var(--mu)">0–9</span></label>
+      <label style="display:flex;align-items:center;gap:12px;font-size:13.5px"><input type="checkbox" checked="{{ symbols }}" onChange="{{ tSymbols }}" style="width:18px;height:18px;accent-color:var(--ac)">Symbols <span style="color:var(--mu)">! @ # $ % &amp; *</span></label>
+      <label style="display:flex;align-items:center;gap:12px;font-size:13.5px"><input type="checkbox" checked="{{ amb }}" onChange="{{ tAmb }}" style="width:18px;height:18px;accent-color:var(--ac)">Exclude look-alikes <span style="color:var(--mu)">I l 1 O 0 o</span></label>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ isPhrase }}" hint-placeholder-val="{{ false }}">
+    <div style="background:var(--sf);border:1px solid var(--ln);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:16px">
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:baseline">
+          <label for="wc" style="font-size:13px;font-weight:600">Words</label>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:500">{{ words }}</div>
+        </div>
+        <input id="wc" type="range" min="3" max="10" value="{{ words }}" onInput="{{ onWords }}" style="width:100%;margin:10px 0 0;accent-color:var(--ac)">
+      </div>
+      <label style="display:flex;align-items:center;gap:12px;font-size:13.5px"><input type="checkbox" checked="{{ cap }}" onChange="{{ tCap }}" style="width:18px;height:18px;accent-color:var(--ac)">Capitalise each word</label>
+      <label style="display:flex;align-items:center;gap:12px;font-size:13.5px"><input type="checkbox" checked="{{ num }}" onChange="{{ tNum }}" style="width:18px;height:18px;accent-color:var(--ac)">Add a number at the end</label>
+      <div style="font-size:12px;color:var(--mu);line-height:1.5">The real app draws from a 7,776-word list (12.9 bits per word). This mock uses a short sample list, so only the bit count is representative.</div>
+    </div>
+  </sc-if>
+
+  <div style="font-size:12px;color:var(--mu);line-height:1.5">Generated with the operating system’s secure random source. Nothing generated here is stored or logged.</div>
+</div>
+
+<footer style="height:66px;flex:none;display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:0 22px;border-top:1px solid var(--ln);background:var(--sf)">
+  <a href="Main.dc.html" style="height:40px;padding:0 18px;border-radius:10px;border:1px solid var(--ln);display:flex;align-items:center;color:var(--tx);font-weight:500">Close</a>
+  <a href="Editor.dc.html" style="height:40px;padding:0 20px;border-radius:10px;background:var(--ac);color:var(--af);display:flex;align-items:center;font-weight:600">Use this password</a>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":540,"height":720}}'>
+class Component extends DCLogic {
+  componentWillUnmount() { clearTimeout(this._tt); }
+  rnd(n) {
+    if (typeof crypto === 'undefined' || !crypto.getRandomValues) return Math.floor(Math.random() * n);
+    const lim = Math.floor(4294967296 / n) * n;
+    const a = new Uint32Array(1);
+    let v;
+    do { crypto.getRandomValues(a); v = a[0]; } while (v >= lim);
+    return v % n;
+  }
+  wordList() {
+    return ['anchor','birch','candle','delta','ember','falcon','glacier','harbor','indigo','juniper','kettle','lantern','meadow','nectar','orchid','pebble','quartz','ripple','saffron','thistle','umber','velvet','willow','yonder','zephyr','almond','bramble','cobalt','dune','echo','fjord','granite','hazel','iris','jasper','kiln','lotus','maple','nimbus','oasis','prairie','quill','raven','sierra','tundra','violet','walnut','yarrow'];
+  }
+  sets(o) {
+    const f = (x) => o.amb ? x.replace(/[Il1O0o]/g, '') : x;
+    const out = [];
+    if (o.upper) out.push(f('ABCDEFGHIJKLMNOPQRSTUVWXYZ'));
+    if (o.lower) out.push(f('abcdefghijklmnopqrstuvwxyz'));
+    if (o.digits) out.push(f('0123456789'));
+    if (o.symbols) out.push('!@#$%^&*()-_=+[]{};:,.?');
+    if (!out.length) out.push(f('abcdefghijklmnopqrstuvwxyz'));
+    return out;
+  }
+  gen(o) {
+    if (o.mode === 'phrase') {
+      const W = this.wordList();
+      const parts = [];
+      for (let i = 0; i < o.words; i++) {
+        const w = W[this.rnd(W.length)];
+        parts.push(o.cap ? w[0].toUpperCase() + w.slice(1) : w);
+      }
+      let p = parts.join('-');
+      if (o.num) p += '-' + this.rnd(100);
+      return p;
+    }
+    const sets = this.sets(o);
+    const pool = sets.join('');
+    const out = sets.map(st => st[this.rnd(st.length)]);
+    while (out.length < o.length) out.push(pool[this.rnd(pool.length)]);
+    for (let i = out.length - 1; i > 0; i--) { const j = this.rnd(i + 1); const t = out[i]; out[i] = out[j]; out[j] = t; }
+    return out.slice(0, o.length).join('');
+  }
+  renderVals() {
+    const s = Object.assign({ mode:'chars', length:20, upper:true, lower:true, digits:true, symbols:true, amb:false, words:5, cap:true, num:true, pw:null, copied:false }, this.state || {});
+    const dark = !!this.props.dark;
+    const th = dark
+      ? { bg:'#0D1014', sf:'#14181E', rs:'#1A2028', ln:'#262E39', tx:'#E9EDF2', mu:'#A0AAB8', ac:'#2DBFAA', af:'#04201B', as:'#12312C', at:'#4FDCC7', wn:'#F2A34A', ws:'#33260F', bd:'#FF8A80', bl:'#8DB2FF' }
+      : { bg:'#F4F5F7', sf:'#FFFFFF', rs:'#F9FAFB', ln:'#E2E5EA', tx:'#161A20', mu:'#5A6372', ac:'#0B7A6F', af:'#FFFFFF', as:'#E1F3F0', at:'#0B6B61', wn:'#9A4A08', ws:'#FEF3E2', bd:'#B42318', bl:'#2456C8' };
+    if (!s.pw && !this._p0) this._p0 = this.gen(s);
+    const pw = s.pw || this._p0;
+    const set = (k, v) => { const o = Object.assign({}, s, { [k]: v }); o.pw = this.gen(o); this.setState(o); };
+    const toggle = (k) => () => set(k, !s[k]);
+    let bits;
+    if (s.mode === 'phrase') bits = s.words * 12.92 + (s.num ? 6.6 : 0);
+    else bits = s.length * Math.log2(new Set(this.sets(s).join('')).size);
+    bits = Math.round(bits);
+    const on = 'background:var(--sf);color:var(--tx);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.18);';
+    const off = 'background:transparent;color:var(--mu);font-weight:500;';
+    return {
+      vars: Object.keys(th).map(k => '--' + k + ':' + th[k] + ';').join(''),
+      chars: pw.split('').map(c => ({ c:c, col: /[0-9]/.test(c) ? 'var(--bl)' : /[A-Za-z]/.test(c) ? 'var(--tx)' : 'var(--wn)' })),
+      bits: bits, pct: Math.min(100, Math.round(bits / 1.28)),
+      lab: bits < 50 ? 'Weak' : bits < 75 ? 'Fair' : bits < 100 ? 'Strong' : 'Very strong',
+      barC: bits < 50 ? 'var(--wn)' : bits < 75 ? 'var(--bl)' : 'var(--ac)',
+      isChars: s.mode === 'chars', isPhrase: s.mode === 'phrase',
+      tabChars: s.mode === 'chars' ? on : off, tabPhrase: s.mode === 'phrase' ? on : off,
+      setChars: () => set('mode', 'chars'), setPhrase: () => set('mode', 'phrase'),
+      regen: () => set('mode', s.mode),
+      length: s.length, words: s.words,
+      onLen: (ev) => set('length', parseInt(ev.target.value, 10)),
+      onWords: (ev) => set('words', parseInt(ev.target.value, 10)),
+      upper: s.upper, lower: s.lower, digits: s.digits, symbols: s.symbols, amb: s.amb, cap: s.cap, num: s.num,
+      tUpper: toggle('upper'), tLower: toggle('lower'), tDigits: toggle('digits'), tSymbols: toggle('symbols'), tAmb: toggle('amb'), tCap: toggle('cap'), tNum: toggle('num'),
+      copied: !!s.copied,
+      copy: () => { this.setState({ copied:true }); clearTimeout(this._tt); this._tt = setTimeout(() => this.setState({ copied:false }), 2200); }
+    };
+  }
+}
+</script>
+</body>
+</html>

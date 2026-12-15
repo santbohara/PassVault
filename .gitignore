@@ -1,0 +1,10 @@
+# OS / editor junk
+*:Zone.Identifier
+.DS_Store
+Thumbs.db
+
+# local-only tool settings
+.claude/settings.local.json
+
+# Rust (for when the workspace is added)
+/target

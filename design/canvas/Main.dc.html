@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PassVault — Vault window</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{text-decoration:none}
+button,input{font-family:inherit}
+input::placeholder{color:var(--mu);opacity:1}
+.t{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed;font-size:13px}
+</style>
+</helmet>
+<div style="{{ vars }}width:1280px;height:800px;box-sizing:border-box;display:flex;flex-direction:column;position:relative;overflow:hidden;background:var(--bg);color:var(--tx);font-family:'Inter',system-ui,sans-serif;font-size:13px">
+
+<header style="height:56px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;background:var(--sf);border-bottom:1px solid var(--ln)">
+  <div style="display:flex;align-items:center;gap:10px;width:212px">
+    <div style="width:30px;height:30px;border-radius:9px;background:var(--ac);color:var(--af);display:flex;align-items:center;justify-content:center">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
+    </div>
+    <div>
+      <div style="font-size:14px;font-weight:600">Personal</div>
+      <div style="font-size:11px;color:var(--mu)">personal.pvault</div>
+    </div>
+  </div>
+  <label style="flex:1;max-width:460px;position:relative;display:flex;align-items:center">
+    <span style="position:absolute;left:12px;color:var(--mu);display:flex">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    </span>
+    <input type="text" aria-label="Search entries" placeholder="Search entries, tags, URLs…" value="{{ query }}" onInput="{{ onQuery }}" style="width:100%;height:38px;box-sizing:border-box;padding:0 64px 0 38px;border:1px solid var(--ln);border-radius:10px;background:var(--bg);color:var(--tx);font-size:13px;outline:none">
+    <span style="position:absolute;right:10px;border:1px solid var(--ln);border-radius:6px;padding:2px 6px;font-size:11px;color:var(--mu);background:var(--sf)">Ctrl K</span>
+  </label>
+  <div style="display:flex;padding:3px;border-radius:10px;background:var(--ln);gap:3px">
+    <button type="button" onClick="{{ setList }}" aria-label="Card list view" style="width:34px;height:32px;border:0;border-radius:8px;display:flex;align-items:center;justify-content:center;cursor:pointer;{{ vList }}">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/></svg>
+    </button>
+    <button type="button" onClick="{{ setTable }}" aria-label="Table view" style="width:34px;height:32px;border:0;border-radius:8px;display:flex;align-items:center;justify-content:center;cursor:pointer;{{ vTable }}">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 10v10"/></svg>
+    </button>
+  </div>
+  <div style="flex:1"></div>
+  <a href="Generator.dc.html" aria-label="Password generator" style="width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--tx)">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1"/><circle cx="15" cy="9" r="1"/><circle cx="9" cy="15" r="1"/><circle cx="15" cy="15" r="1"/></svg>
+  </a>
+  <a href="Health.dc.html" aria-label="Vault health" style="width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--tx)">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg>
+  </a>
+  <a href="Settings.dc.html" aria-label="Settings" style="width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--tx)">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+  </a>
+  <div style="width:1px;height:24px;background:var(--ln);margin:0 4px"></div>
+  <a href="Unlock.dc.html" style="height:38px;padding:0 14px;border-radius:10px;border:1px solid var(--ln);display:flex;align-items:center;gap:8px;color:var(--tx);font-weight:500">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+    Lock
+  </a>
+  <a href="Editor.dc.html" style="height:38px;padding:0 16px;border-radius:10px;background:var(--ac);color:var(--af);display:flex;align-items:center;gap:8px;font-weight:600">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    New entry
+  </a>
+</header>
+
+<div style="flex:1;min-height:0;display:flex">
+
+  <aside style="width:236px;flex:none;box-sizing:border-box;background:var(--bg);border-right:1px solid var(--ln);padding:6px 10px 12px;display:flex;flex-direction:column;gap:2px;overflow:hidden">
+    <sc-for list="{{ nav }}" as="g" hint-placeholder-count="12">
+      <sc-if value="{{ g.isHead }}" hint-placeholder-val="{{ false }}">
+        <div style="font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--mu);padding:14px 10px 6px">{{ g.label }}</div>
+      </sc-if>
+      <sc-if value="{{ g.isItem }}" hint-placeholder-val="{{ true }}">
+        <button type="button" onClick="{{ g.pick }}" style="display:flex;align-items:center;gap:10px;width:100%;height:32px;border:0;border-radius:8px;cursor:pointer;font-size:13px;text-align:left;box-sizing:border-box;padding-right:10px;{{ g.look }}">
+          <sc-if value="{{ g.i_all }}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h0M3 12h0M3 18h0"/></svg></sc-if>
+          <sc-if value="{{ g.i_fav }}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></sc-if>
+          <sc-if value="{{ g.i_exp }}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></sc-if>
+          <sc-if value="{{ g.i_weak }}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.5 20h19z"/><path d="M12 10v5M12 18h0"/></svg></sc-if>
+          <sc-if value="{{ g.i_folder }}" hint-placeholder-val="{{ true }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></sc-if>
+          <sc-if value="{{ g.i_bin }}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></sc-if>
+          <span style="flex:1">{{ g.label }}</span>
+          <span style="font-size:11px;color:{{ g.cnt }}">{{ g.count }}</span>
+        </button>
+      </sc-if>
+    </sc-for>
+    <div style="font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--mu);padding:14px 10px 6px">TAGS</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;padding:0 6px">
+      <span style="border:1px solid var(--ln);border-radius:999px;padding:3px 10px;font-size:12px;background:var(--sf)">2fa</span>
+      <span style="border:1px solid var(--ln);border-radius:999px;padding:3px 10px;font-size:12px;background:var(--sf)">recovery</span>
+      <span style="border:1px solid var(--ln);border-radius:999px;padding:3px 10px;font-size:12px;background:var(--sf)">work</span>
+      <span style="border:1px solid var(--ln);border-radius:999px;padding:3px 10px;font-size:12px;background:var(--sf)">legacy</span>
+    </div>
+  </aside>
+
+  <sc-if value="{{ isList }}" hint-placeholder-val="{{ true }}">
+  <section style="width:380px;flex:none;background:var(--sf);border-right:1px solid var(--ln);display:flex;flex-direction:column;min-height:0">
+    <div style="display:flex;align-items:baseline;justify-content:space-between;padding:16px 18px 10px">
+      <div style="font-size:16px;font-weight:600">{{ listTitle }}</div>
+      <div style="font-size:12px;color:var(--mu)">{{ countText }} · {{ sortNote }}</div>
+    </div>
+    <div style="flex:1;min-height:0;overflow:auto;padding:0 8px 8px;display:flex;flex-direction:column;gap:2px">
+      <sc-for list="{{ rows }}" as="e" hint-placeholder-count="8">
+        <button type="button" onClick="{{ e.pick }}" onDoubleClick="{{ e.dbl }}" style="display:flex;align-items:center;gap:12px;width:100%;flex:none;padding:10px 12px;border:0;border-radius:10px;font-size:13px;color:var(--tx);text-align:left;cursor:pointer;box-sizing:border-box;{{ e.look }}">
+          <div style="width:38px;height:38px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-weight:600;font-size:15px;background:{{ e.color }}">{{ e.initial }}</div>
+          <div style="flex:1;min-width:0">
+            <div style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ e.title }}</div>
+            <div style="font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px">{{ e.user }}</div>
+          </div>
+          <sc-if value="{{ e.exp }}" hint-placeholder-val="{{ false }}">
+            <span style="display:flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--wn)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              {{ e.expText }}
+            </span>
+          </sc-if>
+          <sc-if value="{{ e.totp }}" hint-placeholder-val="{{ false }}">
+            <span style="font-size:10.5px;font-weight:600;letter-spacing:.04em;border:1px solid var(--ln);border-radius:6px;padding:2px 5px;color:var(--mu)">2FA</span>
+          </sc-if>
+        </button>
+      </sc-for>
+      <sc-if value="{{ isEmpty }}" hint-placeholder-val="{{ false }}">
+        <div style="margin:48px 24px;text-align:center;color:var(--mu);line-height:1.5">
+          <div style="font-size:14px;font-weight:600;color:var(--tx);margin-bottom:6px">Nothing here</div>
+          Deleted entries stay here for 30 days before they are erased for good.
+        </div>
+      </sc-if>
+    </div>
+  </section>
+
+  <main style="flex:1;min-width:0;overflow:auto;box-sizing:border-box;padding:24px 28px 28px;display:flex;flex-direction:column;gap:16px">
+    <sc-if value="{{ hasSel }}" hint-placeholder-val="{{ true }}">
+      <div style="display:flex;align-items:center;gap:16px">
+        <div style="width:56px;height:56px;border-radius:14px;flex:none;display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-weight:600;font-size:24px;background:{{ d.color }}">{{ d.initial }}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:22px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ d.title }}</div>
+          <div style="font-size:12.5px;color:var(--mu);margin-top:3px">{{ d.path }}</div>
+        </div>
+        <a href="Editor.dc.html" style="height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);display:flex;align-items:center;gap:8px;font-weight:500">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>
+          Edit
+        </a>
+      </div>
+
+      <div style="background:var(--sf);border:1px solid var(--ln);border-radius:12px">
+        <div style="display:flex;align-items:center;gap:12px;padding:14px 18px">
+          <div style="flex:1;min-width:0">
+            <div style="font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--mu)">USERNAME</div>
+            <div style="font-size:14px;margin-top:4px">{{ d.user }}</div>
+          </div>
+          <button type="button" onClick="{{ copyUser }}" aria-label="Copy username" style="width:34px;height:34px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);display:flex;align-items:center;justify-content:center;cursor:pointer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+          </button>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;padding:14px 18px;border-top:1px solid var(--ln)">
+          <div style="flex:1;min-width:0">
+            <div style="font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--mu)">PASSWORD</div>
+            <div style="font-family:'JetBrains Mono',monospace;font-size:15px;margin-top:5px;letter-spacing:.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ d.pw }}</div>
+            <div style="display:flex;align-items:center;gap:10px;margin-top:9px">
+              <div style="width:140px;height:5px;border-radius:3px;background:var(--ln);overflow:hidden"><div style="height:5px;border-radius:3px;width:{{ d.pct }}%;background:{{ d.barC }}"></div></div>
+              <div style="font-size:12px;color:var(--mu)">{{ d.lab }} · {{ d.bits }} bits · {{ d.age }}</div>
+            </div>
+          </div>
+          <button type="button" onClick="{{ toggleReveal }}" aria-label="Show or hide password" style="width:34px;height:34px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);display:flex;align-items:center;justify-content:center;cursor:pointer">
+            <sc-if value="{{ revealOff }}" hint-placeholder-val="{{ true }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></sc-if>
+            <sc-if value="{{ revealOn }}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 6.1A10 10 0 0 1 12 6c6.5 0 10 6 10 6a17 17 0 0 1-3.2 3.9M6.6 6.7C3.9 8.4 2 12 2 12s3.5 6 10 6c1.7 0 3.2-.4 4.5-1"/></svg></sc-if>
+          </button>
+          <button type="button" onClick="{{ copyPass }}" aria-label="Copy password" style="width:34px;height:34px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);display:flex;align-items:center;justify-content:center;cursor:pointer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+          </button>
+        </div>
+        <sc-if value="{{ d.hasTotp }}" hint-placeholder-val="{{ true }}">
+          <div style="display:flex;align-items:center;gap:12px;padding:14px 18px;border-top:1px solid var(--ln)">
+            <div style="flex:1;min-width:0">
+              <div style="font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--mu)">ONE-TIME CODE</div>
+              <div style="display:flex;align-items:center;gap:12px;margin-top:5px">
+                <div style="font-family:'JetBrains Mono',monospace;font-size:24px;font-weight:500;letter-spacing:.06em;color:var(--at)">{{ d.code }}</div>
+                <svg width="28" height="28" viewBox="0 0 28 28" role="img" aria-label="Code refreshes soon"><circle cx="14" cy="14" r="11" fill="none" stroke="var(--ln)" stroke-width="3"/><circle cx="14" cy="14" r="11" fill="none" stroke="{{ d.ringC }}" stroke-width="3" stroke-linecap="round" stroke-dasharray="69.1" stroke-dashoffset="{{ d.ringOff }}" transform="rotate(-90 14 14)"/></svg>
+                <div style="font-size:12px;color:var(--mu)">refreshes in {{ d.sec }}s</div>
+              </div>
+            </div>
+            <button type="button" onClick="{{ copyTotp }}" aria-label="Copy one-time code" style="width:34px;height:34px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);display:flex;align-items:center;justify-content:center;cursor:pointer">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+            </button>
+          </div>
+        </sc-if>
+        <div style="display:flex;align-items:center;gap:12px;padding:14px 18px;border-top:1px solid var(--ln)">
+          <div style="flex:1;min-width:0">
+            <div style="font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--mu)">WEBSITE</div>
+            <div style="font-size:14px;margin-top:4px;color:var(--bl)">{{ d.url }}</div>
+          </div>
+          <button type="button" onClick="{{ copyUrl }}" aria-label="Copy website address" style="width:34px;height:34px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);display:flex;align-items:center;justify-content:center;cursor:pointer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <sc-if value="{{ d.hasExp }}" hint-placeholder-val="{{ false }}">
+        <div style="display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:12px;background:var(--ws);color:var(--wn);font-weight:500">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          {{ d.expLine }}
+        </div>
+      </sc-if>
+
+      <div style="background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:14px 18px">
+        <div style="font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--mu)">NOTES</div>
+        <div style="font-size:13.5px;line-height:1.55;margin-top:6px;white-space:pre-line">{{ d.notes }}</div>
+        <sc-if value="{{ d.hasCf }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;padding-top:12px;border-top:1px solid var(--ln)">
+            <div style="font-size:12px;color:var(--mu)">{{ d.cfl }}</div>
+            <div style="font-family:'JetBrains Mono',monospace;font-size:13px">{{ d.cfv }}</div>
+          </div>
+        </sc-if>
+        <sc-if value="{{ d.hasAtt }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--ln);font-size:13px">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7"/></svg>
+            {{ d.att }}
+          </div>
+        </sc-if>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <sc-for list="{{ d.tags }}" as="tg" hint-placeholder-count="2">
+          <span style="border:1px solid var(--ln);border-radius:999px;padding:3px 10px;font-size:12px;background:var(--sf)">{{ tg.t }}</span>
+        </sc-for>
+        <span style="font-size:12px;color:var(--mu);margin-left:4px">{{ d.meta }}</span>
+      </div>
+    </sc-if>
+    <sc-if value="{{ noSel }}" hint-placeholder-val="{{ false }}">
+      <div style="margin:auto;text-align:center;color:var(--mu)">Select an entry to see its details.</div>
+    </sc-if>
+  </main>
+  </sc-if>
+
+  <sc-if value="{{ isTable }}" hint-placeholder-val="{{ false }}">
+  <section style="flex:1;min-width:0;display:flex;flex-direction:column;background:var(--sf);min-height:0">
+    <div style="height:56px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid var(--ln)">
+      <div style="font-size:16px;font-weight:600">{{ listTitle }}</div>
+      <div style="font-size:12px;color:var(--mu)">{{ countText }}</div>
+      <div style="flex:1"></div>
+      <sc-if value="{{ bulk }}" hint-placeholder-val="{{ false }}">
+        <div style="font-size:13px;font-weight:600;color:var(--at);margin-right:6px">{{ nChecked }} selected</div>
+        <button type="button" onClick="{{ bulkMove }}" style="height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);font-size:12.5px;font-weight:500;cursor:pointer">Move to…</button>
+        <button type="button" onClick="{{ bulkTag }}" style="height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);font-size:12.5px;font-weight:500;cursor:pointer">Add tag</button>
+        <button type="button" onClick="{{ bulkDelete }}" style="height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--bd);font-size:12.5px;font-weight:500;cursor:pointer">Move to Recycle bin</button>
+        <button type="button" onClick="{{ bulkClear }}" style="height:32px;padding:0 12px;border-radius:8px;border:0;background:transparent;color:var(--mu);font-size:12.5px;font-weight:500;cursor:pointer">Clear</button>
+      </sc-if>
+      <sc-if value="{{ notBulk }}" hint-placeholder-val="{{ true }}">
+        <div style="font-size:12.5px;color:var(--mu)">Double-click any cell to copy it · click a header to sort</div>
+      </sc-if>
+    </div>
+
+    <div style="flex:1;min-height:0;overflow:auto">
+      <table class="t">
+        <thead>
+          <tr>
+            <th scope="col" style="width:4%;height:40px;box-sizing:border-box;padding:0 0 0 14px;text-align:left;border-bottom:1px solid var(--ln);background:var(--sf);position:sticky;top:0;z-index:1"><input type="checkbox" aria-label="Select all" checked="{{ allChecked }}" onChange="{{ toggleAll }}" style="width:16px;height:16px;accent-color:var(--ac)"></th>
+            <th scope="col" style="width:20%;box-sizing:border-box;padding:0 8px;text-align:left;border-bottom:1px solid var(--ln);background:var(--sf);position:sticky;top:0;z-index:1"><button type="button" onClick="{{ sortT }}" style="border:0;background:transparent;color:var(--mu);font-size:12px;font-weight:600;cursor:pointer;padding:0 8px">Title{{ aT }}</button></th>
+            <th scope="col" style="width:16%;box-sizing:border-box;padding:0 8px;text-align:left;border-bottom:1px solid var(--ln);background:var(--sf);position:sticky;top:0;z-index:1"><button type="button" onClick="{{ sortU }}" style="border:0;background:transparent;color:var(--mu);font-size:12px;font-weight:600;cursor:pointer;padding:0 8px">Username{{ aU }}</button></th>
+            <th scope="col" style="width:13%;box-sizing:border-box;padding:0 16px;text-align:left;border-bottom:1px solid var(--ln);background:var(--sf);position:sticky;top:0;z-index:1;font-size:12px;font-weight:600;color:var(--mu)">Password</th>
+            <th scope="col" style="width:16%;box-sizing:border-box;padding:0 8px;text-align:left;border-bottom:1px solid var(--ln);background:var(--sf);position:sticky;top:0;z-index:1"><button type="button" onClick="{{ sortW }}" style="border:0;background:transparent;color:var(--mu);font-size:12px;font-weight:600;cursor:pointer;padding:0 8px">Address{{ aW }}</button></th>
+            <th scope="col" style="width:8%;box-sizing:border-box;padding:0 8px;text-align:left;border-bottom:1px solid var(--ln);background:var(--sf);position:sticky;top:0;z-index:1"><button type="button" onClick="{{ sortG }}" style="border:0;background:transparent;color:var(--mu);font-size:12px;font-weight:600;cursor:pointer;padding:0 8px">Group{{ aG }}</button></th>
+            <th scope="col" style="width:8%;box-sizing:border-box;padding:0 8px;text-align:left;border-bottom:1px solid var(--ln);background:var(--sf);position:sticky;top:0;z-index:1"><button type="button" onClick="{{ sortE }}" style="border:0;background:transparent;color:var(--mu);font-size:12px;font-weight:600;cursor:pointer;padding:0 8px">Expires{{ aE }}</button></th>
+            <th scope="col" style="width:11%;box-sizing:border-box;padding:0 8px;text-align:left;border-bottom:1px solid var(--ln);background:var(--sf);position:sticky;top:0;z-index:1"><button type="button" onClick="{{ sortM }}" style="border:0;background:transparent;color:var(--mu);font-size:12px;font-weight:600;cursor:pointer;padding:0 8px">Modified{{ aM }}</button></th>
+            <th scope="col" style="width:4%;box-sizing:border-box;border-bottom:1px solid var(--ln);background:var(--sf);position:sticky;top:0;z-index:1"><br></th>
+          </tr>
+        </thead>
+        <tbody>
+          <sc-for list="{{ trows }}" as="r" hint-placeholder-count="12">
+            <tr onClick="{{ r.pick }}">
+              <td style="height:44px;box-sizing:border-box;padding:0 0 0 14px;border-bottom:1px solid var(--ln);{{ r.bg }}"><input type="checkbox" aria-label="Select row" checked="{{ r.checked }}" onChange="{{ r.toggle }}" style="width:16px;height:16px;accent-color:var(--ac)"></td>
+              <td style="box-sizing:border-box;padding:0 8px;border-bottom:1px solid var(--ln);{{ r.bg }}">
+                <div onDoubleClick="{{ r.cT }}" style="display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border-radius:6px;cursor:copy;user-select:none;{{ r.hT }}">
+                  <span style="width:24px;height:24px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-weight:600;font-size:12px;background:{{ r.color }}">{{ r.initial }}</span>
+                  <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600">{{ r.title }}</span>
+                  <sc-if value="{{ r.totp }}" hint-placeholder-val="{{ false }}"><span style="font-size:10.5px;font-weight:600;border:1px solid var(--ln);border-radius:6px;padding:1px 5px;opacity:1">2FA</span></sc-if>
+                </div>
+              </td>
+              <td style="box-sizing:border-box;padding:0 8px;border-bottom:1px solid var(--ln);{{ r.bg }}">
+                <div onDoubleClick="{{ r.cU }}" style="display:flex;align-items:center;height:32px;padding:0 8px;border-radius:6px;cursor:copy;user-select:none;{{ r.hU }}"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.user }}</span></div>
+              </td>
+              <td style="box-sizing:border-box;padding:0 8px;border-bottom:1px solid var(--ln);{{ r.bg }}">
+                <div onDoubleClick="{{ r.cP }}" style="display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:6px;cursor:copy;user-select:none;{{ r.hP }}">
+                  <span style="width:8px;height:8px;border-radius:50%;flex:none;background:{{ r.sc }}"></span>
+                  <span style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.06em;overflow:hidden;white-space:nowrap">{{ r.dots }}</span>
+                </div>
+              </td>
+              <td style="box-sizing:border-box;padding:0 8px;border-bottom:1px solid var(--ln);{{ r.bg }}">
+                <div onDoubleClick="{{ r.cW }}" style="display:flex;align-items:center;height:32px;padding:0 8px;border-radius:6px;cursor:copy;user-select:none;{{ r.hW }}"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--bl)">{{ r.url }}</span></div>
+              </td>
+              <td style="box-sizing:border-box;padding:0 8px;border-bottom:1px solid var(--ln);{{ r.bg }}">
+                <div onDoubleClick="{{ r.cG }}" style="display:flex;align-items:center;height:32px;padding:0 8px;border-radius:6px;cursor:copy;user-select:none;{{ r.hG }}"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.grp }}</span></div>
+              </td>
+              <td style="box-sizing:border-box;padding:0 8px;border-bottom:1px solid var(--ln);{{ r.bg }}">
+                <div onDoubleClick="{{ r.cE }}" style="display:flex;align-items:center;gap:5px;height:32px;padding:0 8px;border-radius:6px;cursor:copy;user-select:none;{{ r.hE }}">
+                  <sc-if value="{{ r.hasExp }}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--wn)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></sc-if>
+                  <span style="min-width:0;overflow:hidden;white-space:nowrap;font-weight:{{ r.expW }};color:{{ r.expC }}">{{ r.exp }}</span>
+                </div>
+              </td>
+              <td style="box-sizing:border-box;padding:0 8px;border-bottom:1px solid var(--ln);{{ r.bg }}">
+                <div onDoubleClick="{{ r.cM }}" style="display:flex;align-items:center;height:32px;padding:0 8px;border-radius:6px;cursor:copy;user-select:none;color:var(--mu);{{ r.hM }}"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.mod }}</span></div>
+              </td>
+              <td style="box-sizing:border-box;padding:0 6px;border-bottom:1px solid var(--ln);{{ r.bg }}">
+                <button type="button" onClick="{{ r.openMenu }}" aria-label="Row actions" style="width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--mu);display:flex;align-items:center;justify-content:center;cursor:pointer">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
+                </button>
+              </td>
+            </tr>
+          </sc-for>
+        </tbody>
+      </table>
+      <sc-if value="{{ isEmpty }}" hint-placeholder-val="{{ false }}">
+        <div style="margin:56px 24px;text-align:center;color:var(--mu);line-height:1.5">
+          <div style="font-size:14px;font-weight:600;color:var(--tx);margin-bottom:6px">Nothing here</div>
+          Deleted entries stay here for 30 days before they are erased for good.
+        </div>
+      </sc-if>
+    </div>
+
+    <sc-if value="{{ hasSel }}" hint-placeholder-val="{{ true }}">
+      <div style="flex:none;display:flex;align-items:center;gap:14px;padding:12px 20px;border-top:1px solid var(--ln);background:var(--bg)">
+        <div style="width:38px;height:38px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-weight:600;font-size:16px;background:{{ d.color }}">{{ d.initial }}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ d.title }} <span style="font-weight:400;color:var(--mu)">· {{ d.path }}</span></div>
+          <div style="font-size:12.5px;color:var(--mu);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ d.notes }}</div>
+        </div>
+        <button type="button" onClick="{{ copyUser }}" style="height:34px;padding:0 12px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);font-size:12.5px;font-weight:500;cursor:pointer">Copy username</button>
+        <button type="button" onClick="{{ copyPass }}" style="height:34px;padding:0 12px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);font-size:12.5px;font-weight:500;cursor:pointer">Copy password</button>
+        <sc-if value="{{ d.hasTotp }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ copyTotp }}" style="height:34px;padding:0 12px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);font-size:12.5px;font-weight:500;cursor:pointer">Copy code <span style="font-family:'JetBrains Mono',monospace;color:var(--at)">{{ d.code }}</span></button></sc-if>
+        <a href="Editor.dc.html" style="height:34px;padding:0 14px;border-radius:8px;background:var(--ac);color:var(--af);display:flex;align-items:center;font-size:12.5px;font-weight:600">Edit</a>
+      </div>
+    </sc-if>
+  </section>
+  </sc-if>
+</div>
+
+<footer style="height:30px;flex:none;display:flex;align-items:center;gap:18px;padding:0 16px;background:var(--sf);border-top:1px solid var(--ln);font-size:12px;color:var(--mu)">
+  <span style="display:flex;align-items:center;gap:6px"><span style="width:7px;height:7px;border-radius:50%;background:var(--ac)"></span>Saved locally · 12:41</span>
+  <span>{{ total }} entries</span>
+  <span>Auto-lock after 5 min idle</span>
+  <span>Double-click to copy</span>
+  <div style="flex:1"></div>
+  <span>Argon2id · XChaCha20-Poly1305</span>
+  <span style="display:flex;align-items:center;gap:6px;color:var(--at);font-weight:600">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
+    Offline · no network code
+  </span>
+</footer>
+
+<sc-if value="{{ menuOpen }}" hint-placeholder-val="{{ false }}">
+  <button type="button" aria-label="Close menu" onClick="{{ closeMenu }}" style="position:absolute;left:0;top:0;width:1280px;height:800px;border:0;background:transparent;cursor:default"></button>
+  <div style="position:absolute;left:{{ menuLeft }}px;top:{{ menuTop }}px;width:236px;box-sizing:border-box;background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:6px;box-shadow:0 12px 36px rgba(0,0,0,.22);display:flex;flex-direction:column">
+    <div style="padding:8px 10px 6px;font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--mu)">{{ menuTitle }}</div>
+    <sc-for list="{{ menuCopy }}" as="m" hint-placeholder-count="4">
+      <button type="button" onClick="{{ m.run }}" style="display:flex;align-items:center;justify-content:space-between;height:34px;padding:0 10px;border:0;border-radius:8px;background:transparent;font-size:13px;color:var(--tx);cursor:pointer">{{ m.label }}<span style="font-size:11px;color:var(--mu)">{{ m.kbd }}</span></button>
+    </sc-for>
+    <div style="height:1px;background:var(--ln);margin:6px 4px"></div>
+    <a href="Editor.dc.html" style="display:flex;align-items:center;justify-content:space-between;height:34px;padding:0 10px;border-radius:8px;font-size:13px;color:var(--tx)">Edit entry<span style="font-size:11px;color:var(--mu)">Enter</span></a>
+    <sc-for list="{{ menuOther }}" as="m" hint-placeholder-count="2">
+      <button type="button" onClick="{{ m.run }}" style="display:flex;align-items:center;justify-content:space-between;height:34px;padding:0 10px;border:0;border-radius:8px;background:transparent;font-size:13px;color:{{ m.col }};cursor:pointer">{{ m.label }}<span style="font-size:11px;color:var(--mu)">{{ m.kbd }}</span></button>
+    </sc-for>
+  </div>
+</sc-if>
+
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}">
+  <div style="position:absolute;left:50%;bottom:48px;transform:translateX(-50%);padding:10px 16px;border-radius:10px;background:var(--tx);color:var(--bg);font-size:13px;font-weight:500;box-shadow:0 8px 30px rgba(0,0,0,.25)">{{ toast }}</div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"view":{"editor":"enum","default":"list","options":["list","table"]},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  componentDidMount() { this._iv = setInterval(() => this.setState({ t: Date.now() }), 1000); }
+  componentWillUnmount() { clearInterval(this._iv); clearTimeout(this._tt); clearTimeout(this._ht); }
+  flash(m) {
+    this.setState({ toast: m });
+    clearTimeout(this._tt);
+    this._tt = setTimeout(() => this.setState({ toast: '' }), 2400);
+  }
+  data() {
+    return [
+      { id:'e1', t:'Personal Email', u:'alex.morgan@example.com', url:'mail.example.com', pw:'Qm7!vR2#xLp9-Tz4wK', g:'email', fav:1, totp:1, bits:112, age:'changed 3 months ago', notes:'Primary recovery address for most accounts.\nAlias for shopping: a.morgan+shop@example.com', tags:['2fa','recovery'], c:0, cr:'12 Mar 2024', mod:'14 Oct 2026', h:4, cfl:'Recovery codes', cfv:'••••••••' },
+      { id:'e2', t:'Cloud Console', u:'root-admin', url:'console.cloud.example', pw:'Zt4$kN8@wQe1-Vb6yH', g:'cloud', fav:1, totp:1, bits:128, age:'changed 5 weeks ago', notes:'Root account. Use the IAM user for daily work.', tags:['2fa','work'], c:1, cr:'02 Jan 2025', mod:'08 Nov 2026', h:7, cfl:'Account ID', cfv:'4821-5530-1197' },
+      { id:'e3', t:'Home Router', u:'admin', url:'192.168.1.1', pw:'router2019', g:'network', bits:38, age:'changed 3 years ago', notes:'Admin panel on the local network.\nChange before sharing the Wi-Fi with guests.', tags:['legacy'], c:2, cr:'19 Aug 2019', mod:'19 Aug 2023', h:1 },
+      { id:'e4', t:'Savings Account', u:'alex.m', url:'bank.example.com', pw:'Hy9#pL3&dRm7-Xc2sA', g:'finance', fav:1, totp:1, exp:'12d', bits:98, age:'changed 11 months ago', notes:'Card PIN is NOT stored here.', tags:['2fa'], c:3, cr:'03 Feb 2023', mod:'20 Jan 2026', h:3 },
+      { id:'e5', t:'Dev Server (SSH)', u:'deploy', url:'ssh://dev.example.net', pw:'Bw2%nF6!uTk8-Jr5gD', g:'servers', fav:1, bits:120, age:'changed 2 months ago', notes:'Key-based login preferred; password is the fallback.', tags:['work'], c:4, cr:'27 Jun 2025', mod:'30 Sep 2026', h:2, att:'id_ed25519.pub · 0.4 KB' },
+      { id:'e6', t:'Office Wi-Fi', u:'guest-net', url:'—', pw:'Ld5@wM1#qYh3-Pe9fC', g:'network', bits:76, age:'changed 8 months ago', notes:'Rotates every quarter. Ask IT for the new one.', tags:['work'], c:5, cr:'11 Apr 2025', mod:'11 Apr 2026', h:2 },
+      { id:'e7', t:'Domain Registrar', u:'alexmorgan', url:'registrar.example.org', pw:'Gr8!sT4$eVn2-Ko7zB', g:'cloud', totp:1, exp:'5d', bits:90, age:'changed 1 year ago', notes:'Domains renew automatically on the 20th.', tags:['2fa'], c:0, cr:'05 May 2022', mod:'05 Dec 2025', h:5 },
+      { id:'e8', t:'Forum Account', u:'amorgan_42', url:'forum.example.com', pw:'sunshine42', g:'social', bits:44, age:'changed 4 years ago', notes:'', tags:['legacy'], c:1, cr:'14 Jul 2021', mod:'14 Jul 2022', h:1 },
+      { id:'e9', t:'VPN Provider', u:'alex-vpn-7731', url:'vpn.example.net', pw:'Fc3&bJ7!hZr5-Um1xQ', g:'network', bits:104, age:'changed 6 months ago', notes:'Config files live in ~/vpn.', tags:[], c:2, cr:'09 Sep 2024', mod:'09 Jun 2026', h:2 },
+      { id:'e10', t:'Tax Portal', u:'AM-2209-18', url:'tax.example.gov', pw:'Nk6$yW2#gPa8-Dt4vE', g:'finance', exp:'28d', bits:88, age:'changed 10 months ago', notes:'Annual filing deadline is in July.', tags:[], c:3, cr:'21 Mar 2022', mod:'21 Feb 2026', h:3 },
+      { id:'e11', t:'Code Hosting', u:'amorgan-dev', url:'code.example.com', pw:'Xv1!mH9@cLq4-Rf6sT', g:'work', fav:0, totp:1, bits:126, age:'changed 2 weeks ago', notes:'Personal access tokens are stored as custom fields.', tags:['2fa','work'], c:4, cr:'18 Nov 2023', mod:'01 Dec 2026', h:9 },
+      { id:'e12', t:'Newsletter Login', u:'alex.morgan@example.com', url:'news.example.com', pw:'Pq4#tY8$nWd2-Lh7bM', g:'social', bits:72, age:'changed 1 year ago', notes:'', tags:[], c:5, cr:'30 Oct 2022', mod:'30 Oct 2025', h:1 }
+    ];
+  }
+  renderVals() {
+    const s = Object.assign({ group:'all', sel:'e2', reveal:false, query:'', toast:'', t:Date.now(), view: this.props.view === 'table' ? 'table' : 'list', sk:'t', sd:1, checked:{}, menu:null, hot:null }, this.state || {});
+    const dark = !!this.props.dark;
+    const th = dark
+      ? { bg:'#0D1014', sf:'#14181E', rs:'#1A2028', ln:'#262E39', tx:'#E9EDF2', mu:'#A0AAB8', ac:'#2DBFAA', af:'#04201B', as:'#12312C', at:'#4FDCC7', wn:'#F2A34A', ws:'#33260F', bd:'#FF8A80', bl:'#8DB2FF' }
+      : { bg:'#F4F5F7', sf:'#FFFFFF', rs:'#F9FAFB', ln:'#E2E5EA', tx:'#161A20', mu:'#5A6372', ac:'#0B7A6F', af:'#FFFFFF', as:'#E1F3F0', at:'#0B6B61', wn:'#9A4A08', ws:'#FEF3E2', bd:'#B42318', bl:'#2456C8' };
+    const vars = Object.keys(th).map(k => '--' + k + ':' + th[k] + ';').join('');
+    const E = this.data();
+    const par = { email:'personal', social:'personal', cloud:'work', servers:'work' };
+    const names = { personal:'Personal', email:'Email', social:'Social', work:'Work', cloud:'Cloud', servers:'Servers', finance:'Finance', network:'Network' };
+    const special = { all:'All entries', fav:'Favorites', exp:'Expiring soon', weak:'Weak passwords', bin:'Recycle bin' };
+    const inG = (e, id) => id === 'all' ? true : id === 'fav' ? !!e.fav : id === 'exp' ? !!e.exp : id === 'weak' ? e.bits < 50 : id === 'bin' ? false : (e.g === id || par[e.g] === id);
+    const byTitle = (a, b) => a.t.localeCompare(b.t);
+    const val = { t: e => e.t.toLowerCase(), u: e => e.u.toLowerCase(), w: e => e.url.toLowerCase(), g: e => names[e.g], e: e => e.exp ? parseInt(e.exp, 10) : 9999, m: e => Date.parse(e.mod) };
+    const kf = val[s.sk] || val.t;
+    const cmp = (a, b) => { const x = kf(a), y = kf(b); return (x < y ? -1 : x > y ? 1 : 0) * s.sd || byTitle(a, b); };
+    const q = s.query.trim().toLowerCase();
+    const pal = ['#0F766E', '#1D4ED8', '#9A4A08', '#6D28D9', '#BE185D', '#475569'];
+
+    const pickGroup = (id) => () => {
+      const first = E.filter(e => inG(e, id)).sort(byTitle)[0];
+      this.setState({ group:id, query:'', sel: first ? first.id : null, reveal:false });
+    };
+    const NAV = [
+      { h:'LIBRARY' },
+      { id:'all', l:'All entries', ic:'all' }, { id:'fav', l:'Favorites', ic:'fav' }, { id:'exp', l:'Expiring soon', ic:'exp' }, { id:'weak', l:'Weak passwords', ic:'weak' },
+      { h:'GROUPS' },
+      { id:'personal', l:'Personal', ind:0 }, { id:'email', l:'Email', ind:1 }, { id:'social', l:'Social', ind:1 },
+      { id:'work', l:'Work', ind:0 }, { id:'cloud', l:'Cloud', ind:1 }, { id:'servers', l:'Servers', ind:1 },
+      { id:'finance', l:'Finance', ind:0 }, { id:'network', l:'Network', ind:0 },
+      { id:'bin', l:'Recycle bin', ic:'bin' }
+    ];
+    const nav = NAV.map(n => {
+      if (n.h) return { isHead:true, isItem:false, label:n.h };
+      const on = s.group === n.id && !q;
+      const ic = n.ic || 'folder';
+      return {
+        isHead:false, isItem:true, label:n.l, pick:pickGroup(n.id),
+        count: n.id === 'bin' ? 0 : E.filter(e => inG(e, n.id)).length,
+        look: 'padding-left:' + (10 + (n.ind || 0) * 18) + 'px;' + (on ? 'background:var(--as);color:var(--at);font-weight:600;' : 'background:transparent;color:var(--tx);font-weight:500;'),
+        cnt: on ? 'var(--at)' : 'var(--mu)',
+        i_all: ic === 'all', i_fav: ic === 'fav', i_exp: ic === 'exp', i_weak: ic === 'weak', i_bin: ic === 'bin', i_folder: ic === 'folder'
+      };
+    });
+
+    let list = q ? E.filter(e => (e.t + ' ' + e.u + ' ' + e.url).toLowerCase().includes(q)) : E.filter(e => inG(e, s.group));
+    list = list.slice().sort(cmp);
+    const rows = list.map(e => ({
+      title:e.t, user:e.u, initial:e.t[0], color:pal[e.c % 6], exp:!!e.exp, expText:e.exp || '', totp:!!e.totp,
+      dbl: () => { this.setState({ sel:e.id, reveal:false }); this.flash('Password copied — clipboard clears in 12 s'); },
+      look: e.id === s.sel ? 'background:var(--as);' : 'background:transparent;',
+      pick: () => this.setState({ sel:e.id, reveal:false })
+    }));
+
+    const sortLabel = { t:'Title', u:'Username', w:'Address', g:'Group', e:'Expires', m:'Modified' };
+    const arrow = (k) => s.sk === k ? (s.sd === 1 ? ' ↑' : ' ↓') : '';
+    const sortBy = (k) => () => this.setState({ sk:k, sd: s.sk === k ? -s.sd : 1 });
+    const cp = (e, col, msg) => () => {
+      this.flash(msg);
+      this.setState({ hot: e.id + ':' + col, sel: e.id, reveal:false });
+      clearTimeout(this._ht);
+      this._ht = setTimeout(() => this.setState({ hot: null }), 700);
+    };
+    const hl = (e, col) => s.hot === e.id + ':' + col ? 'background:var(--ac);color:var(--af);' : '';
+    const nChecked = Object.keys(s.checked).filter(k => s.checked[k]).length;
+    const allChecked = list.length > 0 && list.every(e => s.checked[e.id]);
+    const trows = list.map(e => ({
+      id:e.id, initial:e.t[0], color:pal[e.c % 6], title:e.t, totp:!!e.totp, user:e.u, url:e.url, grp:names[e.g], mod:e.mod,
+      bg: e.id === s.sel ? 'background:var(--as);' : '',
+      dots:'••••••••••••', sc: e.bits < 50 ? 'var(--wn)' : e.bits < 75 ? 'var(--bl)' : 'var(--ac)',
+      hasExp:!!e.exp, exp: e.exp ? e.exp.replace('d', ' days') : '—', expW: e.exp ? 600 : 400, expC: e.exp ? 'var(--wn)' : 'var(--mu)',
+      checked: !!s.checked[e.id],
+      toggle: () => this.setState({ checked: Object.assign({}, s.checked, { [e.id]: !s.checked[e.id] }) }),
+      pick: () => this.setState({ sel:e.id, reveal:false }),
+      openMenu: () => this.setState({ menu:e.id, sel:e.id }),
+      hT:hl(e, 't'), hU:hl(e, 'u'), hP:hl(e, 'p'), hW:hl(e, 'w'), hG:hl(e, 'g'), hE:hl(e, 'e'), hM:hl(e, 'm'),
+      cT:cp(e, 't', 'Title copied'), cU:cp(e, 'u', 'Username copied'), cP:cp(e, 'p', 'Password copied — clipboard clears in 12 s'),
+      cW:cp(e, 'w', 'Address copied'), cG:cp(e, 'g', 'Group name copied'), cE:cp(e, 'e', 'Expiry copied'), cM:cp(e, 'm', 'Date copied')
+    }));
+    const mIdx = list.findIndex(e => e.id === s.menu);
+    const mItem = (label, kbd, msg, danger) => ({ label:label, kbd:kbd, col: danger ? 'var(--bd)' : 'var(--tx)', run: () => { this.setState({ menu:null }); this.flash(msg); } });
+    const segOn = 'background:var(--sf);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.18);';
+    const segOff = 'background:transparent;color:var(--mu);';
+    const cur = E.find(e => e.id === s.sel);
+    let d = {};
+    if (cur) {
+      const idx = E.indexOf(cur);
+      const win = Math.floor(s.t / 30000);
+      const sec = 30 - (Math.floor(s.t / 1000) % 30);
+      const ds = String(((win + idx * 97) * 7919 + 123457) % 1000000).padStart(6, '0');
+      d = {
+        title:cur.t, initial:cur.t[0], color:pal[cur.c % 6],
+        path: par[cur.g] ? names[par[cur.g]] + ' › ' + names[cur.g] : names[cur.g],
+        user:cur.u, url:cur.url,
+        pw: s.reveal ? cur.pw : '••••••••••••••••',
+        bits:cur.bits, age:cur.age, pct:Math.min(100, Math.round(cur.bits / 1.28)),
+        lab: cur.bits < 50 ? 'Weak' : cur.bits < 75 ? 'Fair' : cur.bits < 100 ? 'Strong' : 'Very strong',
+        barC: cur.bits < 50 ? 'var(--wn)' : cur.bits < 75 ? 'var(--bl)' : 'var(--ac)',
+        hasTotp:!!cur.totp, code: ds.slice(0, 3) + ' ' + ds.slice(3), sec:sec,
+        ringOff:(69.115 * (1 - sec / 30)).toFixed(1), ringC: sec <= 5 ? 'var(--wn)' : 'var(--ac)',
+        hasExp:!!cur.exp, expLine:'Expires in ' + (cur.exp || '').replace('d', ' days') + ' — consider rotating this password.',
+        notes: cur.notes || 'No notes.',
+        hasCf:!!cur.cfl, cfl:cur.cfl, cfv:cur.cfv,
+        hasAtt:!!cur.att, att:cur.att,
+        tags: cur.tags.map(t => ({ t:t })),
+        meta:'Created ' + cur.cr + ' · Modified ' + cur.mod + ' · ' + cur.h + (cur.h === 1 ? ' version' : ' versions')
+      };
+    }
+    return {
+      vars, nav, rows, d,
+      listTitle: q ? 'Search results' : (special[s.group] || names[s.group]),
+      countText: rows.length + (rows.length === 1 ? ' entry' : ' entries'),
+      isEmpty: rows.length === 0, hasSel: !!cur, noSel: !cur, total: E.length,
+      query: s.query, onQuery: (ev) => this.setState({ query: ev.target.value }),
+      revealOn: !!s.reveal, revealOff: !s.reveal,
+      toggleReveal: () => this.setState({ reveal: !s.reveal }),
+      copyUser: () => this.flash('Username copied'),
+      copyPass: () => this.flash('Password copied — clipboard clears in 12 s'),
+      copyTotp: () => this.flash('One-time code copied'),
+      copyUrl: () => this.flash('Address copied'),
+      toast: s.toast, hasToast: !!s.toast,
+      isList: s.view === 'list', isTable: s.view === 'table',
+      vList: s.view === 'list' ? segOn : segOff, vTable: s.view === 'table' ? segOn : segOff,
+      setList: () => this.setState({ view:'list', menu:null }), setTable: () => this.setState({ view:'table', menu:null }),
+      sortNote: 'by ' + sortLabel[s.sk] + (s.sd === 1 ? ' ↑' : ' ↓'),
+      trows: trows, nChecked: nChecked, bulk: nChecked > 0, notBulk: nChecked === 0, allChecked: allChecked,
+      toggleAll: () => { const o = {}; if (!allChecked) list.forEach(e => { o[e.id] = true; }); this.setState({ checked:o }); },
+      bulkMove: () => this.flash('Choose a group to move ' + nChecked + ' entries to'),
+      bulkTag: () => this.flash('Add a tag to ' + nChecked + ' entries'),
+      bulkDelete: () => this.flash(nChecked + ' entries moved to the Recycle bin'),
+      bulkClear: () => this.setState({ checked:{} }),
+      sortT: sortBy('t'), sortU: sortBy('u'), sortW: sortBy('w'), sortG: sortBy('g'), sortE: sortBy('e'), sortM: sortBy('m'),
+      aT: arrow('t'), aU: arrow('u'), aW: arrow('w'), aG: arrow('g'), aE: arrow('e'), aM: arrow('m'),
+      menuOpen: s.view === 'table' && mIdx >= 0, closeMenu: () => this.setState({ menu:null }),
+      menuLeft: 1280 - 16 - 236, menuTop: Math.min(56 + 56 + 40 + Math.max(mIdx, 0) * 44 + 38, 800 - 30 - 300),
+      menuTitle: mIdx >= 0 ? list[mIdx].t.toUpperCase() : '',
+      menuCopy: [mItem('Copy username', 'Ctrl B', 'Username copied'), mItem('Copy password', 'Ctrl C', 'Password copied — clipboard clears in 12 s'), mItem('Copy one-time code', 'Ctrl T', 'One-time code copied'), mItem('Copy address', 'Ctrl U', 'Address copied')],
+      menuOther: [mItem('Duplicate', 'Ctrl D', 'Entry duplicated'), mItem('Move to Recycle bin', 'Del', 'Moved to the Recycle bin', true)]
+    };
+  }
+}
+</script>
+</body>
+</html>

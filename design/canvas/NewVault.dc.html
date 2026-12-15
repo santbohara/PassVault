@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PassVault — Create vault</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{text-decoration:none}
+button,input{font-family:inherit}
+input::placeholder{color:var(--mu);opacity:1}
+</style>
+</helmet>
+<div style="{{ vars }}width:640px;height:800px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;background:var(--sf);color:var(--tx);font-family:'Inter',system-ui,sans-serif;font-size:13px">
+
+<header style="height:64px;flex:none;display:flex;align-items:center;gap:14px;padding:0 24px;border-bottom:1px solid var(--ln)">
+  <div style="flex:1;font-size:17px;font-weight:600">Create a new vault</div>
+  <a href="Unlock.dc.html" aria-label="Close" style="width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--tx)">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+  </a>
+</header>
+
+<div style="flex:1;min-height:0;overflow:auto;padding:22px 24px;display:flex;flex-direction:column;gap:18px;background:var(--bg)">
+
+  <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:14px">
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <label for="nm" style="font-size:12px;font-weight:600;color:var(--mu)">Vault name</label>
+      <input id="nm" type="text" value="Personal" style="height:42px;box-sizing:border-box;padding:0 12px;border:1px solid var(--ln);border-radius:10px;background:var(--sf);color:var(--tx);font-size:14px;outline:none">
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <label for="loc" style="font-size:12px;font-weight:600;color:var(--mu)">Save to</label>
+      <input id="loc" type="text" value="~/Documents/Vaults/personal.pvault" style="height:42px;box-sizing:border-box;padding:0 12px;border:1px solid var(--ln);border-radius:10px;background:var(--sf);color:var(--tx);font-size:13px;outline:none">
+    </div>
+  </div>
+
+  <div style="background:var(--sf);border:1px solid var(--ln);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:14px">
+    <div style="font-size:14px;font-weight:600">Master password</div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <input id="mp" type="{{ pwType }}" aria-label="Master password" placeholder="Choose a long passphrase" value="{{ pw }}" onInput="{{ onPw }}" style="height:44px;box-sizing:border-box;padding:0 12px;border:1.5px solid var(--ac);border-radius:10px;background:var(--sf);color:var(--tx);font-size:15px;outline:none">
+      <div style="display:flex;align-items:center;gap:10px;margin-top:4px">
+        <div style="flex:1;height:6px;border-radius:3px;background:var(--ln);overflow:hidden"><div style="height:6px;width:{{ pct }}%;background:{{ barC }}"></div></div>
+        <div style="font-size:12.5px;font-weight:600;min-width:84px;text-align:right">{{ lab }}</div>
+      </div>
+      <div style="font-size:12px;color:var(--mu)">{{ hint }}</div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <input type="{{ pwType }}" aria-label="Repeat master password" placeholder="Repeat master password" style="height:44px;box-sizing:border-box;padding:0 12px;border:1px solid var(--ln);border-radius:10px;background:var(--sf);color:var(--tx);font-size:15px;outline:none">
+    </div>
+    <button type="button" onClick="{{ toggleShow }}" style="align-self:flex-start;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);font-size:12.5px;font-weight:500;cursor:pointer">{{ showLabel }}</button>
+  </div>
+
+  <div style="background:var(--sf);border:1px solid var(--ln);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <div style="font-size:14px;font-weight:600">Encryption strength</div>
+      <div style="font-size:12px;color:var(--mu)">Unlock time on this device</div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:10px">
+      <sc-for list="{{ presets }}" as="p" hint-placeholder-count="3">
+        <button type="button" onClick="{{ p.pick }}" style="text-align:left;cursor:pointer;border-radius:12px;padding:12px 14px;color:var(--tx);{{ p.look }}">
+          <div style="font-size:14px;font-weight:600">{{ p.name }}</div>
+          <div style="font-size:12px;color:var(--mu);margin-top:3px">{{ p.mem }}</div>
+          <div style="font-size:12px;color:var(--at);font-weight:600;margin-top:6px">{{ p.time }}</div>
+        </button>
+      </sc-for>
+    </div>
+    <div style="font-size:12px;color:var(--mu)">Argon2id key derivation, XChaCha20-Poly1305 encryption. You can retune this later in Settings.</div>
+  </div>
+
+  <div style="display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:12px;border:1px dashed var(--ln);background:var(--sf)">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--mu)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></svg>
+    <div style="flex:1"><div style="font-size:13px;font-weight:500">Add a key file</div><div style="font-size:12px;color:var(--mu)">Optional second factor. Generate a random one or pick any file.</div></div>
+    <button type="button" style="height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);font-size:12px;font-weight:500;cursor:pointer">Add…</button>
+  </div>
+
+  <div style="display:flex;gap:12px;padding:14px 16px;border-radius:12px;background:var(--ws);color:var(--wn)">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M12 4 2.5 20h19z"/><path d="M12 10v5M12 18h0"/></svg>
+    <div style="font-size:12.5px;line-height:1.55;font-weight:500">There is no password recovery. If you forget this master password, your data cannot be opened by anyone, including us. Keep a copy of the vault file somewhere safe.</div>
+  </div>
+</div>
+
+<footer style="height:68px;flex:none;display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:0 24px;border-top:1px solid var(--ln);background:var(--sf)">
+  <a href="Unlock.dc.html" style="height:40px;padding:0 18px;border-radius:10px;border:1px solid var(--ln);display:flex;align-items:center;color:var(--tx);font-weight:500">Cancel</a>
+  <a href="Main.dc.html" style="height:40px;padding:0 22px;border-radius:10px;background:var(--ac);color:var(--af);display:flex;align-items:center;font-weight:600">Create vault</a>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":640,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = Object.assign({ pw:'', show:false, preset:0 }, this.state || {});
+    const dark = !!this.props.dark;
+    const th = dark
+      ? { bg:'#0D1014', sf:'#14181E', rs:'#1A2028', ln:'#262E39', tx:'#E9EDF2', mu:'#A0AAB8', ac:'#2DBFAA', af:'#04201B', as:'#12312C', at:'#4FDCC7', wn:'#F2A34A', ws:'#33260F', bd:'#FF8A80', bl:'#8DB2FF' }
+      : { bg:'#F4F5F7', sf:'#FFFFFF', rs:'#F9FAFB', ln:'#E2E5EA', tx:'#161A20', mu:'#5A6372', ac:'#0B7A6F', af:'#FFFFFF', as:'#E1F3F0', at:'#0B6B61', wn:'#9A4A08', ws:'#FEF3E2', bd:'#B42318', bl:'#2456C8' };
+    const pw = s.pw;
+    let pool = 0;
+    if (/[a-z]/.test(pw)) pool += 26;
+    if (/[A-Z]/.test(pw)) pool += 26;
+    if (/[0-9]/.test(pw)) pool += 10;
+    if (/[^A-Za-z0-9]/.test(pw)) pool += 24;
+    if (/ /.test(pw)) pool += 1;
+    const bits = pw.length ? Math.round(pw.length * Math.log2(Math.max(pool, 2)) * 0.8) : 0;
+    const lab = !pw.length ? 'Not set' : bits < 50 ? 'Weak' : bits < 75 ? 'Fair' : bits < 100 ? 'Strong' : 'Very strong';
+    const hint = !pw.length ? 'Tip: four or more random words beat a short complicated password.' : bits < 75 ? 'Longer is better. Try adding two more words.' : 'Good. Length matters most, so this will hold up well.';
+    const P = [['Balanced', '128 MiB · 3 passes', '≈ 0.5 s'], ['Strong', '256 MiB · 3 passes', '≈ 1.0 s'], ['Paranoid', '1 GiB · 4 passes', '≈ 4 s']];
+    return {
+      vars: Object.keys(th).map(k => '--' + k + ':' + th[k] + ';').join(''),
+      pw: pw, onPw: (ev) => this.setState({ pw: ev.target.value }),
+      pwType: s.show ? 'text' : 'password',
+      showLabel: s.show ? 'Hide passwords' : 'Show passwords',
+      toggleShow: () => this.setState({ show: !s.show }),
+      pct: Math.min(100, Math.round(bits / 1.28)), lab: lab, hint: hint,
+      barC: bits < 50 ? 'var(--wn)' : bits < 75 ? 'var(--bl)' : 'var(--ac)',
+      presets: P.map((p, i) => ({
+        name:p[0], mem:p[1], time:p[2],
+        look: s.preset === i ? 'background:var(--as);border:1.5px solid var(--ac);' : 'background:var(--sf);border:1px solid var(--ln);',
+        pick: () => this.setState({ preset:i })
+      }))
+    };
+  }
+}
+</script>
+</body>
+</html>
