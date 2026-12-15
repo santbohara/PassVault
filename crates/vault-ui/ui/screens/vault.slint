@@ -38,6 +38,8 @@ export component VaultScreen inherits Rectangle {
     init => { keys.focus(); }
     // Dialogs take the keyboard focus; when the last one closes, the shortcuts must work again.
     private property <bool> any-dialog: Editor.open || Generator.open || Prefs.open || ChangeMaster.open || Picker.open || Confirm.open || Notice.open || GroupPicker.open;
+    changed width => { menu.close(); }
+    changed height => { menu.close(); }
     changed any-dialog => { if !self.any-dialog { keys.focus(); } }
 
     keys := FocusScope {
@@ -82,6 +84,7 @@ export component VaultScreen inherits Rectangle {
                 }
                 if VaultUi.view == ViewMode.table: TablePane {
                     horizontal-stretch: 1;
+                    max-width: 100000px;
                     menu(id, x, y) => { root.open-menu(id, x, y); }
                 }
             }

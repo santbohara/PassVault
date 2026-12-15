@@ -51,6 +51,8 @@ component Unlock inherits VerticalLayout {
     spacing: 20px;
     private property <bool> reveal: false;
     init => { password.focus-field(); }
+    changed width => { recents.close(); }
+    changed height => { recents.close(); }
 
     Brand { subtitle: "Your vault is locked. Enter your master password to open it."; }
 

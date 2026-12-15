@@ -133,7 +133,8 @@ component TableRow inherits Rectangle {
             text: item.title == "" ? "(untitled)" : item.title;
             weight: 600;
             inset: 48px;
-            horizontal-stretch: 3;
+            horizontal-stretch: 240;
+            preferred-width: 0px;
             min-width: 200px;
             menu(x, y) => { root.menu(x, y); }
             Monogram { letter: item.initial; color-index: item.color; size: 26px; x: 10px; y: (parent.height - self.height) / 2; }
@@ -147,9 +148,9 @@ component TableRow inherits Rectangle {
             ink: root.ink-of(col.key);
             weight: col.key == "expires" && item.expires != "" ? 600 : 400;
             min-width: !col.visible ? 0px : col.width > 0 ? 56px : 80px;
-            preferred-width: !col.visible ? 0px : col.width > 0 ? col.width * 1px : 160px;
-            max-width: !col.visible ? 0px : col.width > 0 ? col.width * 1px : 100000px;
-            horizontal-stretch: col.visible && col.width == 0 ? 2 : 0;
+            // Columns share the free space in proportion to their usual width, so the table always fills the pane.
+            preferred-width: 0px; // headers and cells must start from the same size, or their columns drift apart
+            horizontal-stretch: !col.visible ? 0 : col.width > 0 ? col.width : 160;
             menu(x, y) => { root.menu(x, y); }
             if col.key == "password" && item.strength >= 0: Rectangle {
                 x: parent.width - 20px;
@@ -182,6 +183,9 @@ component TableRow inherits Rectangle {
 export component TablePane inherits Rectangle {
     background: Theme.surface;
     callback menu(string, length, length);
+    // A popup keeps the place it opened at, so resizing the window closes it instead of leaving it stranded.
+    changed width => { columns-popup.close(); }
+    changed height => { columns-popup.close(); }
 
     VerticalLayout {
         // Title, count, and the bar that appears when several rows are ticked
@@ -226,15 +230,15 @@ export component TablePane inherits Rectangle {
             background: Theme.raised;
             HorizontalLayout {
                 Rectangle { width: 44px; }
-                HeaderCell { text: "Title"; key: "title"; horizontal-stretch: 3; min-width: 200px; }
+                HeaderCell { text: "Title"; key: "title"; horizontal-stretch: 240; preferred-width: 0px; min-width: 200px; }
                 for col in VaultUi.columns: HeaderCell {
                     visible: col.visible;
                     text: col.title;
                     key: col.sortable ? col.key : "";
                     min-width: !col.visible ? 0px : col.width > 0 ? 56px : 80px;
-            preferred-width: !col.visible ? 0px : col.width > 0 ? col.width * 1px : 160px;
-                    max-width: !col.visible ? 0px : col.width > 0 ? col.width * 1px : 100000px;
-                    horizontal-stretch: col.visible && col.width == 0 ? 2 : 0;
+                    // Columns share the free space in proportion to their usual width, so the table always fills the pane.
+                    preferred-width: 0px; // headers and cells must start from the same size, or their columns drift apart
+            horizontal-stretch: !col.visible ? 0 : col.width > 0 ? col.width : 160;
                 }
                 Rectangle { width: 44px; }
             }

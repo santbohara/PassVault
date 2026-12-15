@@ -640,3 +640,27 @@ fn picker_and_prompts() {
     gp.set_groups(choices());
     shot(&h, "group-picker-dark");
 }
+
+#[test]
+fn the_table_fills_a_wide_window_whatever_the_columns() {
+    let (h, ui) = window(1690, 1090);
+    open_vault(&ui, ViewMode::Table, "e2");
+    let v = ui.global::<VaultUi>();
+    v.set_rows(ModelRc::new(VecModel::from(Vec::<EntryRow>::new())));
+    v.set_in_bin(true);
+    let sets: [&[&str]; 2] = [
+        &["username", "password", "url", "group", "tags", "strength", "expires", "notes"],
+        &["password", "group", "expires"],
+    ];
+    for (i, shown) in sets.iter().enumerate() {
+        v.set_columns(columns(shown));
+        let picture = h.render();
+        picture.save_for_review(&format!("table-wide-{i}"));
+        // The table's own background must reach the right-hand edge of the window, not stop early.
+        assert_eq!(
+            picture.at(1600, 500),
+            picture.at(700, 500),
+            "the table stops short of the window edge with {shown:?}"
+        );
+    }
+}

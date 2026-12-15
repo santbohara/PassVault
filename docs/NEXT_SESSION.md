@@ -68,7 +68,11 @@ Commit identity used so far: the GitHub noreply address.
 - **Table columns** are now chosen by the user (Columns button above the table): username, password,
   address, group, tags, 2FA, strength, expires, modified, created, notes, files, favourite. Stored as
   `table_columns` in the settings file; the catalogue is `TABLE_COLUMNS` in `settings.rs`. Sorting
-  works on the date and text columns. Not hand-checked in the real window yet.
+  works on the date and text columns. Columns share the width by stretch weight (see `table.slint`);
+  the table pane needs `max-width` in `vault.slint` or it stops at its minimum width. Popups (columns
+  picker, row menu, vault list) close when the window is resized, because Slint popups do not follow.
+  Not hand-checked in the real window yet; the sidebar looked squeezed in one screenshot and could not
+  be reproduced headlessly, so keep an eye on it.
 - **Lock when minimised** cannot work on Wayland (winit's `is_minimized()` is always `None`). Settings
   now shows a hint there. Possible later: a "lock when the window loses focus" option.
 
