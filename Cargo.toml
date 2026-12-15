@@ -33,12 +33,27 @@ assert_is_empty = "allow"
 missing_errors_doc = "allow"
 
 [profile.release]
-opt-level = 3
+# Optimise for size: the interface and import code dominate the binary and do not need speed. The
+# key-derivation and cipher crates below stay at full speed, because unlocking time depends on them.
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
 debug = false
+
+[profile.release.package.argon2]
+opt-level = 3
+[profile.release.package.blake2]
+opt-level = 3
+[profile.release.package.chacha20]
+opt-level = 3
+[profile.release.package.poly1305]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.hmac]
+opt-level = 3
 
 # Keep crypto fast in `cargo test` (Argon2 with 64 MiB is slow at opt-level 0).
 [profile.dev.package."*"]

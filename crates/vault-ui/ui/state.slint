@@ -306,6 +306,8 @@ export global Prefs {
     in property <[string]> clipboard-options;
     in property <[string]> bin-days-options;
     in property <string> portable-note;
+    /// Filled in when the window system cannot report minimising (Wayland); empty when it can.
+    in property <string> minimize-lock-note;
     in property <string> settings-path;
     in property <string> version;
     in property <bool> vault-open;

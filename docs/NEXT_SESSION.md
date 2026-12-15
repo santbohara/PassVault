@@ -34,9 +34,13 @@ Commit identity used so far: the GitHub noreply address.
    - **Taskbar icon.** The window now sets app id `passvault` and `packaging/linux/` holds
      `passvault.desktop` and `passvault.png`. Not yet confirmed to show on KDE Wayland (restart the
      app; the desktop may cache icons). The release packaging must install both files.
-2. **Binary size.** Release build was 28 MB; the budget is 15 MB. Find out why
-   (`cargo bloat`, check the renderer features: femtovg plus software both on,
-   fonts, icons) and trim.
+2. **Binary size.** In progress. 28.5 MB -> 20.5 MB with `opt-level = "z"` in `[profile.release]`
+   (argon2, blake2, chacha20, poly1305, sha2 and hmac stay at `opt-level = 3`). Budget is 15 MB, not
+   met. Tried and not worth it: `-C force-unwind-tables=no` (no change); dropping `renderer-femtovg`
+   (-0.7 MB, loses GPU rendering). Left: fonts ~1 MB (a Latin subset saves ~0.8 MB), zxcvbn
+   dictionaries ~0.8 MB, Slint unicode tables and its forced-on SVG and image decoders, `vault_ui`
+   generated code ~2 MB, zbus ~0.5 MB. Decide: cut more, or relax the budget to about 20 MB.
+   Still to do: re-time unlock with the size-optimised build (not done yet).
 3. **Policy checks.** Add `[graph] targets` to `deny.toml` so wasm-only crates are
    not flagged, then run `cargo deny check` and `cargo audit` with the Slint tree.
    Check the fuzz crate still builds.
@@ -51,6 +55,15 @@ Commit identity used so far: the GitHub noreply address.
 6. **Final gate.** fmt, clippy, tests, doc, deny, audit, release build, size, a
    10,000-entry timing run (the vault saves synchronously after every change).
    Then tag v0.1.0 only after asking.
+
+## Requested during hand-testing, not started
+
+- **Keyboard shortcuts page** in Settings (list of shortcuts and short info).
+- **More themes** in Appearance: light styles (default, soft, high contrast) and dark styles (default,
+  dimmed, high contrast), plus accent colour choices, like GitHub's. Needs new settings fields, tokens in
+  `theme.slint`, and screenshots of each style.
+- **Lock when minimised** cannot work on Wayland (winit's `is_minimized()` is always `None`). Settings
+  now shows a hint there. Possible later: a "lock when the window loses focus" option.
 
 ## Known gaps, left for M3
 

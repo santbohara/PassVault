@@ -100,6 +100,7 @@ pub fn run() -> Result<(), String> {
         ui.show()
             .map_err(|e| format!("cannot show the window: {e}"))?;
     }
+    update_minimize_hint(&ui);
     // A visible tray icon keeps the loop alive while the window is hidden; quitting is explicit.
     let result = slint::run_event_loop_until_quit().map_err(|e| e.to_string());
     app.borrow_mut().shutdown();
@@ -113,6 +114,7 @@ fn wire_tray(app: &Rc<RefCell<App>>, ui: &AppWindow, tray: &Rc<AppTray>) {
         move || {
             if let Some(ui) = ui.upgrade() {
                 let _ = ui.show();
+                update_minimize_hint(&ui);
                 ui.window().with_winit_window(|w| {
                     w.set_minimized(false);
                     w.focus_window();
@@ -188,4 +190,22 @@ fn wire_tray(app: &Rc<RefCell<App>>, ui: &AppWindow, tray: &Rc<AppTray>) {
             }
         }));
     }
+}
+
+/// Wayland never tells a program that its window was minimised, so "lock when minimised" cannot work
+/// there. The window system answers `None` to "is it minimised?" in that case, and the settings page then
+/// says so instead of promising something that will not happen.
+fn update_minimize_hint(ui: &AppWindow) {
+    let unavailable = ui
+        .window()
+        .with_winit_window(|w| w.is_minimized().is_none())
+        .unwrap_or(false);
+    ui.global::<vault_ui::Prefs>().set_minimize_lock_note(
+        if unavailable {
+            "Not available here: this window system does not report minimising. Use the idle timer, or lock with Ctrl L."
+        } else {
+            ""
+        }
+        .into(),
+    );
 }

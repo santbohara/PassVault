@@ -131,7 +131,7 @@ export component SettingsDialog inherits PvModal {
                     }
                     SettingRow {
                         title: "Lock when minimised";
-                        description: "Locks as soon as the window is minimised.";
+                        description: "Locks as soon as the window is minimised." + (Prefs.minimize-lock-note != "" ? "\n" + Prefs.minimize-lock-note : "");
                         PvSwitch { checked <=> Prefs.lock-on-minimize; label: "Lock when minimised"; toggled => { Prefs.changed(); } }
                     }
                     StackedRow {
