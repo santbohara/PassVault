@@ -279,6 +279,8 @@ pub enum SortKey {
     Expires,
     /// Last modified.
     Modified,
+    /// When the entry was created.
+    Created,
 }
 
 impl SortKey {
@@ -292,6 +294,7 @@ impl SortKey {
             Self::Group => "group",
             Self::Expires => "expires",
             Self::Modified => "modified",
+            Self::Created => "created",
         }
     }
 
@@ -305,6 +308,7 @@ impl SortKey {
             Self::Group,
             Self::Expires,
             Self::Modified,
+            Self::Created,
         ]
         .into_iter()
         .find(|k| k.key() == key)
@@ -320,6 +324,7 @@ impl SortKey {
             Self::Group => "group",
             Self::Expires => "expiry",
             Self::Modified => "date modified",
+            Self::Created => "date created",
         }
     }
 }
@@ -353,7 +358,7 @@ impl Sort {
             self.descending = !self.descending;
         } else {
             self.key = key;
-            self.descending = key == SortKey::Modified;
+            self.descending = matches!(key, SortKey::Modified | SortKey::Created);
         }
         self.explicit = true;
     }
@@ -390,6 +395,7 @@ pub fn sort_ids(vault: &Vault, ids: &mut [EntryId], sort: Sort, names: &GroupNam
                 .to_lowercase()
                 .cmp(&names.get(eb.group).to_lowercase()),
             SortKey::Modified => ea.modified_at.cmp(&eb.modified_at),
+            SortKey::Created => ea.created_at.cmp(&eb.created_at),
             SortKey::Expires => {
                 return match (ea.fields.expires_at, eb.fields.expires_at) {
                     (None, None) => by_title(ea, eb).then(a.cmp(b)),
@@ -476,6 +482,14 @@ pub struct Row {
     pub favourite: bool,
     /// Avatar colour index.
     pub color: i32,
+    /// Tags, separated by commas.
+    pub tags: String,
+    /// Date created.
+    pub created: String,
+    /// The first line of the notes, cut short.
+    pub notes: String,
+    /// How many files are attached.
+    pub attachments: i32,
 }
 
 /// The first letter of a title, capitalised, for the avatar; "?" if there is none.
@@ -501,6 +515,18 @@ pub fn row(entry: &Entry, names: &GroupNames, now: Timestamp) -> Row {
         expires,
         expiry_level,
         modified: timefmt::date(entry.modified_at),
+        tags: entry.fields.tags.join(", "),
+        created: timefmt::date(entry.created_at),
+        notes: entry
+            .fields
+            .notes
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .take(120)
+            .collect(),
+        attachments: i32::try_from(entry.attachments.len()).unwrap_or(i32::MAX),
         has_totp: entry.fields.totp.is_some(),
         favourite: entry.favourite,
         color: i32::from(

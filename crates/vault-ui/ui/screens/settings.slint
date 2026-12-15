@@ -3,7 +3,7 @@ import { Theme } from "../theme.slint";
 import { Icon } from "../icons.slint";
 import { PvButton } from "../components/button.slint";
 import { PvField } from "../components/field.slint";
-import { PvSegmented, PvSwitch, StrengthBar, HRule, VRule } from "../components/controls.slint";
+import { PvSegmented, PvSwitch, PvKey, StrengthBar, HRule, VRule } from "../components/controls.slint";
 import { PvModal } from "../components/overlay.slint";
 import { Prefs, ChangeMaster } from "../state.slint";
 
@@ -48,6 +48,29 @@ component StackedRow inherits Rectangle {
     HRule { y: parent.height - 1px; }
 }
 
+/// One keyboard shortcut: what it does, and the keys.
+component ShortcutRow inherits Rectangle {
+    in property <string> keys;
+    in property <string> text;
+    height: 34px;
+    HorizontalLayout {
+        spacing: 12px;
+        Text { text: root.text; font-size: 13px; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            PvKey { text: root.keys; height: 24px; min-width: 28px; }
+        }
+    }
+    HRule { y: parent.height - 1px; }
+}
+
+component GroupTitle inherits Text {
+    font-size: 12px;
+    font-weight: 700;
+    color: Theme.muted;
+}
+
 component NavButton inherits Rectangle {
     in property <string> text;
     in property <string> icon;
@@ -84,7 +107,8 @@ export component SettingsDialog inherits PvModal {
                 NavButton { text: "Appearance"; icon: "sun"; active: Prefs.page == 0; clicked => { Prefs.page = 0; } }
                 NavButton { text: "Security"; icon: "shield"; active: Prefs.page == 1; clicked => { Prefs.page = 1; } }
                 NavButton { text: "Window and tray"; icon: "tray"; active: Prefs.page == 2; clicked => { Prefs.page = 2; } }
-                NavButton { text: "About"; icon: "info"; active: Prefs.page == 3; clicked => { Prefs.page = 3; } }
+                NavButton { text: "Keyboard shortcuts"; icon: "key"; active: Prefs.page == 3; clicked => { Prefs.page = 3; } }
+                NavButton { text: "About"; icon: "info"; active: Prefs.page == 4; clicked => { Prefs.page = 4; } }
                 // Without a flexible item the column's maximum height is its content, which caps the whole row.
                 Rectangle { vertical-stretch: 1; }
             }
@@ -110,8 +134,44 @@ export component SettingsDialog inherits PvModal {
                             selected(i) => { Prefs.theme = i; Prefs.changed(); }
                         }
                     }
+                    StackedRow {
+                        title: "Light style";
+                        description: "Used whenever the light colours are showing.";
+                        PvSegmented {
+                            options: ["Default", "Soft", "High contrast"];
+                            current: Prefs.light-style;
+                            selected(i) => { Prefs.light-style = i; Prefs.changed(); }
+                        }
+                    }
+                    StackedRow {
+                        title: "Dark style";
+                        description: "Used whenever the dark colours are showing.";
+                        PvSegmented {
+                            options: ["Default", "Dimmed", "Midnight", "High contrast"];
+                            current: Prefs.dark-style;
+                            selected(i) => { Prefs.dark-style = i; Prefs.changed(); }
+                        }
+                    }
+                    StackedRow {
+                        title: "Accent colour";
+                        description: ["Teal", "Blue", "Violet", "Pink", "Orange", "Graphite"][Math.clamp(Prefs.accent, 0, 5)];
+                        HorizontalLayout {
+                            spacing: 10px;
+                            for colour[i] in Theme.accent-swatches: Rectangle {
+                                width: 32px;
+                                height: 32px;
+                                border-radius: 16px;
+                                background: colour;
+                                border-width: i == Prefs.accent ? 3px : 0px;
+                                border-color: Theme.text;
+                                accessible-role: radio-button;
+                                accessible-label: ["Teal", "Blue", "Violet", "Pink", "Orange", "Graphite"][i];
+                                TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Prefs.accent = i; Prefs.changed(); } }
+                            }
+                        }
+                    }
                     Text {
-                        text: "Density, accent colour and text size arrive in a later version.";
+                        text: "Changes apply straight away. Text size and density arrive in a later version.";
                         font-size: 12px;
                         color: Theme.muted;
                         wrap: word-wrap;
@@ -184,6 +244,43 @@ export component SettingsDialog inherits PvModal {
                 }
 
                 if Prefs.page == 3: VerticalLayout {
+                    alignment: start;
+                    spacing: 4px;
+                    padding-top: 10px;
+                    Text {
+                        text: "On macOS, Ctrl is Cmd. Single-key shortcuts such as Enter, Space and Delete are ignored while you are typing in a text box.";
+                        font-size: 12px;
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                    }
+                    Rectangle { height: 8px; }
+                    GroupTitle { text: "ENTRIES"; }
+                    ShortcutRow { text: "New entry"; keys: "Ctrl N"; }
+                    ShortcutRow { text: "Search"; keys: "Ctrl F"; }
+                    ShortcutRow { text: "Edit the selected entry"; keys: "Enter"; }
+                    ShortcutRow { text: "Move the selection"; keys: "↑  ↓"; }
+                    ShortcutRow { text: "Show or hide the password"; keys: "Space"; }
+                    ShortcutRow { text: "Move to the Recycle bin"; keys: "Delete"; }
+                    ShortcutRow { text: "Clear the selection"; keys: "Esc"; }
+                    Rectangle { height: 8px; }
+                    GroupTitle { text: "COPY"; }
+                    ShortcutRow { text: "Copy the username"; keys: "Ctrl B"; }
+                    ShortcutRow { text: "Copy the password"; keys: "Ctrl C"; }
+                    ShortcutRow { text: "Copy the one-time code"; keys: "Ctrl T"; }
+                    ShortcutRow { text: "Copy the address"; keys: "Ctrl U"; }
+                    Rectangle { height: 8px; }
+                    GroupTitle { text: "VAULT AND WINDOW"; }
+                    ShortcutRow { text: "Lock the vault"; keys: "Ctrl L"; }
+                    ShortcutRow { text: "Password generator"; keys: "Ctrl G"; }
+                    ShortcutRow { text: "Settings"; keys: "Ctrl ,"; }
+                    Rectangle { height: 8px; }
+                    GroupTitle { text: "DIALOGS"; }
+                    ShortcutRow { text: "Save the entry you are editing"; keys: "Ctrl Enter"; }
+                    ShortcutRow { text: "Close or cancel a dialog"; keys: "Esc"; }
+                    ShortcutRow { text: "Unlock, or confirm a password box"; keys: "Enter"; }
+                }
+
+                if Prefs.page == 4: VerticalLayout {
                     alignment: start;
                     spacing: 12px;
                     padding-top: 12px;

@@ -11,7 +11,7 @@
 
 use slint::{ComponentHandle, ModelRc, VecModel};
 use vault_ui::{
-    AppWindow, ChangeMaster, Choice, Confirm, Create, CustomRow, DetailData, Editor, EntryRow,
+    AppWindow, ChangeMaster, Choice, Confirm, Create, ColumnInfo, CustomRow, DetailData, Editor, EntryRow,
     Gate, Generator, GroupPicker, NavItem, Notice, Picker, PickerItem, Prefs, Preset, RecentVault,
     Screen, Shell, Theme, VaultUi, ViewMode, testing::Headless,
 };
@@ -146,8 +146,44 @@ fn row(
         color,
         selected: false,
         strength,
+        tags: if fav { "work, 2fa".into() } else { "".into() },
+        created: "3 Mar 2026".into(),
+        notes: if totp { "Recovery codes are in the safe.".into() } else { "".into() },
+        attachments: i32::from(fav),
     }
 }
+
+/// The table's column list, as the app builds it: every optional column, `shown` ones visible.
+fn columns(shown: &[&str]) -> ModelRc<ColumnInfo> {
+    let all = [
+        ("username", "Username", 0, true),
+        ("password", "Password", 140, false),
+        ("url", "Address", 0, true),
+        ("group", "Group", 120, true),
+        ("tags", "Tags", 150, false),
+        ("totp", "2FA", 70, false),
+        ("strength", "Strength", 110, false),
+        ("expires", "Expires", 90, true),
+        ("modified", "Modified", 110, true),
+        ("created", "Created", 110, true),
+        ("notes", "Notes", 0, false),
+        ("attachments", "Files", 70, false),
+        ("favourite", "Favourite", 90, false),
+    ];
+    ModelRc::new(VecModel::from(
+        all.iter()
+            .map(|(key, title, width, sortable)| ColumnInfo {
+                key: (*key).into(),
+                title: (*title).into(),
+                sortable: *sortable,
+                visible: shown.contains(key),
+                width: *width,
+            })
+            .collect::<Vec<_>>(),
+    ))
+}
+
+const USUAL_COLUMNS: [&str; 6] = ["username", "password", "url", "group", "expires", "modified"];
 
 fn sample_rows(selected: &str) -> Vec<EntryRow> {
     let mut rows = vec![
@@ -367,6 +403,7 @@ fn open_vault(ui: &AppWindow, view: ViewMode, selected: &str) {
     v.set_list_title("All entries".into());
     v.set_count_text("12 entries · sorted by Title".into());
     v.set_rows(ModelRc::new(VecModel::from(sample_rows(selected))));
+    v.set_columns(columns(&USUAL_COLUMNS));
     v.set_view(view);
     v.set_has_detail(!selected.is_empty());
     v.set_detail(sample_detail());
@@ -395,6 +432,15 @@ fn vault_table_view() {
     ui.global::<Theme>().set_mode(1);
     ui.global::<VaultUi>().set_flash("e2:username".into());
     shot(&h, "vault-table-light");
+    // Every column on, in a narrow window, and just the essentials.
+    let v = ui.global::<VaultUi>();
+    v.set_columns(columns(&[
+        "username", "password", "url", "group", "tags", "totp", "strength", "expires", "modified",
+        "created", "notes", "attachments", "favourite",
+    ]));
+    shot(&h, "vault-table-all-columns");
+    v.set_columns(columns(&["username"]));
+    shot(&h, "vault-table-one-column");
 }
 
 // ---- dialogs ------------------------------------------------------------------------------------------
@@ -497,6 +543,8 @@ fn settings_dialogs() {
     p.set_page(2);
     shot(&h, "settings-tray-dark");
     p.set_page(3);
+    shot(&h, "settings-shortcuts-dark");
+    p.set_page(4);
     shot(&h, "settings-about-dark");
     p.set_open(false);
     let c = ui.global::<ChangeMaster>();
@@ -506,6 +554,41 @@ fn settings_dialogs() {
     c.set_rating_text("Fair".into());
     c.set_error("The current master password is not right.".into());
     shot(&h, "change-master-dark");
+}
+
+#[test]
+fn appearance_styles_and_accents() {
+    let (h, ui) = window(1280, 800);
+    open_vault(&ui, ViewMode::List, "e2");
+    let p = ui.global::<Prefs>();
+    p.set_open(true);
+    p.set_page(0);
+    let t = ui.global::<Theme>();
+    // (mode, light style, dark style, accent, file name)
+    let cases = [
+        (1, 0, 0, 0, "default-light"),
+        (1, 1, 0, 1, "soft-light-blue"),
+        (1, 2, 0, 2, "contrast-light-violet"),
+        (2, 0, 0, 0, "default-dark"),
+        (2, 0, 1, 3, "dimmed-dark-pink"),
+        (2, 0, 2, 4, "midnight-dark-orange"),
+        (2, 0, 3, 5, "contrast-dark-graphite"),
+    ];
+    for (mode, light, dark, accent, name) in cases {
+        t.set_mode(mode);
+        t.set_light_style(light);
+        t.set_dark_style(dark);
+        t.set_accent_index(accent);
+        p.set_theme(mode);
+        p.set_light_style(light);
+        p.set_dark_style(dark);
+        p.set_accent(accent);
+        shot(&h, &format!("appearance-{name}"));
+    }
+    // A value from a newer settings file must not break the colours.
+    t.set_dark_style(99);
+    t.set_accent_index(-4);
+    shot(&h, "appearance-out-of-range");
 }
 
 #[test]

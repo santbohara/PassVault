@@ -943,11 +943,16 @@ fn settings_are_applied_and_remembered() {
         assert!(p.get_open() && p.get_vault_open());
         assert_eq!(p.get_auto_lock_options().row_count(), 6);
         p.set_theme(2);
+        p.set_light_style(1);
+        p.set_dark_style(3);
+        p.set_accent(4);
         p.set_clipboard_index(3);
         p.set_tray_icon(false);
         p.set_close_to_tray(true); // makes no sense without a tray icon
         p.invoke_changed();
         assert_eq!(e.ui.global::<vault_ui::Theme>().get_mode(), 2);
+        assert_eq!(e.ui.global::<vault_ui::Theme>().get_dark_style(), 3);
+        assert_eq!(e.ui.global::<vault_ui::Theme>().get_accent_index(), 4);
         assert!(
             !p.get_close_to_tray(),
             "tray options are switched off with the tray icon"
@@ -959,6 +964,12 @@ fn settings_are_applied_and_remembered() {
     let check = std::thread::spawn(move || {
         let e = env_in(dir, Rc::new(Cell::new(START)));
         assert_eq!(e.ui.global::<vault_ui::Theme>().get_mode(), 2);
+        let t = e.ui.global::<vault_ui::Theme>();
+        assert_eq!(
+            (t.get_light_style(), t.get_dark_style(), t.get_accent_index()),
+            (1, 3, 4),
+            "styles and accent are remembered"
+        );
         assert_eq!(e.vault().get_view(), vault_ui::ViewMode::Table);
         assert_eq!(e.app.borrow().settings.clipboard_clear_seconds(), Some(60));
         assert_eq!(e.screen(), Screen::Unlock, "the last vault is offered");
@@ -1239,3 +1250,58 @@ fn table_cells_copy_their_own_content() {
 
 #[allow(dead_code)]
 fn _keep(_: Fields, _: Secret) {}
+
+#[test]
+fn table_columns_are_chosen_in_the_table_and_remembered() {
+    let dir = scratch("columns");
+    {
+        let e = env_in(dir.clone(), Rc::new(Cell::new(START)));
+        e.create_vault();
+        e.add("Mail", "me", "pw-1");
+        let columns = |e: &Env| -> Vec<(String, bool)> {
+            e.vault()
+                .get_columns()
+                .iter()
+                .map(|c| (c.key.to_string(), c.visible))
+                .collect()
+        };
+        let before = columns(&e);
+        assert!(before.contains(&("url".to_owned(), true)));
+        assert!(before.contains(&("tags".to_owned(), false)));
+        e.vault().invoke_toggle_column("tags".into());
+        e.vault().invoke_toggle_column("url".into());
+        let after = columns(&e);
+        assert!(after.contains(&("tags".to_owned(), true)));
+        assert!(after.contains(&("url".to_owned(), false)));
+        // Sorting by a new column works.
+        e.vault().invoke_sort_by("created".into());
+        assert_eq!(e.vault().get_sort_key(), "created");
+        e.lock();
+    }
+    let check = std::thread::spawn(move || {
+        let e = env_in(dir, Rc::new(Cell::new(START)));
+        let s = &e.app.borrow().settings;
+        assert!(s.shows_column("tags") && !s.shows_column("url"));
+    });
+    check.join().unwrap();
+}
+
+#[test]
+fn going_back_to_the_usual_columns_works() {
+    let e = env("columns-reset");
+    e.create_vault();
+    e.vault().invoke_toggle_column("notes".into());
+    e.vault().invoke_toggle_column("username".into());
+    e.vault().invoke_reset_columns();
+    let shown: Vec<String> = e
+        .vault()
+        .get_columns()
+        .iter()
+        .filter(|c| c.visible)
+        .map(|c| c.key.to_string())
+        .collect();
+    assert_eq!(
+        shown,
+        ["username", "password", "url", "group", "expires", "modified"]
+    );
+}

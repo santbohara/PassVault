@@ -13,6 +13,27 @@ use vault_core::Timestamp;
 /// How many recent vaults to remember.
 pub const MAX_RECENTS: usize = 8;
 
+/// A column the table can show: (key, title, width in pixels or 0 to share the free space, sortable).
+/// The title column is always shown and is not listed here.
+pub const TABLE_COLUMNS: [(&str, &str, i32, bool); 13] = [
+    ("username", "Username", 0, true),
+    ("password", "Password", 140, false),
+    ("url", "Address", 0, true),
+    ("group", "Group", 120, true),
+    ("tags", "Tags", 150, false),
+    ("totp", "2FA", 70, false),
+    ("strength", "Strength", 110, false),
+    ("expires", "Expires", 90, true),
+    ("modified", "Modified", 110, true),
+    ("created", "Created", 110, true),
+    ("notes", "Notes", 0, false),
+    ("attachments", "Files", 70, false),
+    ("favourite", "Favourite", 90, false),
+];
+
+/// The columns shown until the user chooses others.
+pub const DEFAULT_COLUMNS: [&str; 6] = ["username", "password", "url", "group", "expires", "modified"];
+
 /// The choices offered for "lock after being idle", in seconds. 0 means never.
 pub const AUTO_LOCK_SECONDS: [u32; 6] = [60, 120, 300, 900, 1800, 0];
 /// The labels for [`AUTO_LOCK_SECONDS`].
@@ -80,6 +101,12 @@ pub struct Recent {
 pub struct Settings {
     /// Colour mode.
     pub theme: ThemeMode,
+    /// Look of the light scheme (0 default, 1 soft, 2 high contrast).
+    pub light_style: usize,
+    /// Look of the dark scheme (0 default, 1 dimmed, 2 midnight, 3 high contrast).
+    pub dark_style: usize,
+    /// Accent colour (0 teal, 1 blue, 2 violet, 3 pink, 4 orange, 5 graphite).
+    pub accent: usize,
     /// Index into [`AUTO_LOCK_SECONDS`].
     pub auto_lock: usize,
     /// Lock when the window is minimised.
@@ -96,6 +123,8 @@ pub struct Settings {
     pub start_minimized: bool,
     /// Show the table instead of the list + detail view.
     pub table_view: bool,
+    /// Which optional columns the table shows (keys from [`TABLE_COLUMNS`]); they keep their usual order.
+    pub table_columns: Vec<String>,
     /// Recently opened vaults, most recent first.
     pub recents: Vec<Recent>,
 }
@@ -104,6 +133,9 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: ThemeMode::System,
+            light_style: 0,
+            dark_style: 0,
+            accent: 0,
             auto_lock: 2,
             lock_on_minimize: true,
             clipboard_clear: 1,
@@ -112,12 +144,31 @@ impl Default for Settings {
             close_to_tray: false,
             start_minimized: false,
             table_view: false,
+            table_columns: DEFAULT_COLUMNS.iter().map(|c| (*c).to_owned()).collect(),
             recents: Vec::new(),
         }
     }
 }
 
 impl Settings {
+    /// Whether the table shows this column.
+    #[must_use]
+    pub fn shows_column(&self, key: &str) -> bool {
+        self.table_columns.iter().any(|c| c == key)
+    }
+
+    /// Shows or hides a column. Unknown keys are ignored.
+    pub fn toggle_column(&mut self, key: &str) {
+        if !TABLE_COLUMNS.iter().any(|c| c.0 == key) {
+            return;
+        }
+        if self.shows_column(key) {
+            self.table_columns.retain(|c| c != key);
+        } else {
+            self.table_columns.push(key.to_owned());
+        }
+    }
+
     /// Seconds of inactivity before locking, or `None` for never.
     #[must_use]
     pub fn auto_lock_seconds(&self) -> Option<u32> {
@@ -391,6 +442,20 @@ mod tests {
         assert_eq!(portable.settings_file, dir.join("passvault-settings.json"));
         assert!(portable.note().contains("Portable"));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn columns_can_be_toggled_and_unknown_ones_are_ignored() {
+        let mut s = Settings::default();
+        assert!(s.shows_column("url") && !s.shows_column("tags"));
+        s.toggle_column("tags");
+        s.toggle_column("url");
+        s.toggle_column("no-such-column");
+        assert!(s.shows_column("tags") && !s.shows_column("url"));
+        assert!(!s.shows_column("no-such-column"));
+        // An older settings file has no column list and gets the usual columns.
+        let old: Settings = serde_json::from_slice(br#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(old.table_columns.len(), DEFAULT_COLUMNS.len());
     }
 
     #[test]

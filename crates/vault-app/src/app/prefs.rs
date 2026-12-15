@@ -33,6 +33,9 @@ impl App {
         self.with_ui(|ui| {
             let p = ui.global::<Prefs>();
             p.set_theme(s.theme.index());
+            p.set_light_style(i32::try_from(s.light_style).unwrap_or(0));
+            p.set_dark_style(i32::try_from(s.dark_style).unwrap_or(0));
+            p.set_accent(i32::try_from(s.accent).unwrap_or(0));
             p.set_auto_lock_index(i32::try_from(s.auto_lock).unwrap_or(2));
             p.set_clipboard_index(i32::try_from(s.clipboard_clear).unwrap_or(1));
             p.set_lock_on_minimize(s.lock_on_minimize);
@@ -65,6 +68,7 @@ impl App {
             let p = ui.global::<Prefs>();
             Some((
                 p.get_theme(),
+                (p.get_light_style(), p.get_dark_style(), p.get_accent()),
                 p.get_auto_lock_index(),
                 p.get_clipboard_index(),
                 p.get_lock_on_minimize(),
@@ -77,6 +81,7 @@ impl App {
         });
         let Some((
             theme,
+            (light_style, dark_style, accent),
             auto_lock,
             clipboard,
             lock_min,
@@ -91,6 +96,9 @@ impl App {
         };
         let s = &mut self.settings;
         s.theme = ThemeMode::from_index(theme);
+        s.light_style = usize::try_from(light_style).unwrap_or(0).min(2);
+        s.dark_style = usize::try_from(dark_style).unwrap_or(0).min(3);
+        s.accent = usize::try_from(accent).unwrap_or(0).min(5);
         s.auto_lock = usize::try_from(auto_lock).unwrap_or(2);
         s.clipboard_clear = usize::try_from(clipboard).unwrap_or(1);
         s.lock_on_minimize = lock_min;

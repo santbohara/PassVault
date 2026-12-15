@@ -16,10 +16,27 @@ use zeroize::Zeroizing;
 use super::gate::store_error;
 use super::{App, OpenVault, Prompt, State, choice, nav_item, screen};
 use crate::browse::{self, GroupNames, Nav, Selection, Sort, SortKey};
+use crate::settings::{DEFAULT_COLUMNS, TABLE_COLUMNS};
 use crate::{strength, timefmt};
 
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// Every optional column with whether it is shown.
+fn columns_model(settings: &crate::settings::Settings) -> ModelRc<vault_ui::ColumnInfo> {
+    ModelRc::new(VecModel::from(
+        TABLE_COLUMNS
+            .iter()
+            .map(|(key, title, width, sortable)| vault_ui::ColumnInfo {
+                key: (*key).into(),
+                title: (*title).into(),
+                sortable: *sortable,
+                visible: settings.shows_column(key),
+                width: *width,
+            })
+            .collect::<Vec<_>>(),
+    ))
 }
 
 fn entry_row(r: &browse::Row, selected: bool, strength: i32) -> EntryRow {
@@ -33,6 +50,10 @@ fn entry_row(r: &browse::Row, selected: bool, strength: i32) -> EntryRow {
         expires: r.expires.as_str().into(),
         expiry_level: r.expiry_level,
         modified: r.modified.as_str().into(),
+        tags: r.tags.as_str().into(),
+        created: r.created.as_str().into(),
+        notes: r.notes.as_str().into(),
+        attachments: r.attachments,
         has_totp: r.has_totp,
         favourite: r.favourite,
         color: r.color,
@@ -142,6 +163,7 @@ impl App {
 
     pub(crate) fn refresh_rows(&mut self) {
         let now = self.now();
+        let columns = columns_model(&self.settings);
         let State::Open(ov) = &mut self.state else {
             return;
         };
@@ -214,6 +236,7 @@ impl App {
             v.set_total(i32::try_from(live_total).unwrap_or(i32::MAX));
             v.set_in_bin(in_bin);
             v.set_sort_key(sort_key.into());
+            v.set_columns(columns);
             v.set_sort_descending(descending);
             v.set_selected_count(selected);
         });
@@ -322,6 +345,22 @@ impl App {
         self.settings.table_view = view == ViewMode::Table;
         self.save_settings();
         self.with_ui(|ui| ui.global::<VaultUi>().set_view(view));
+    }
+
+    /// Shows or hides a table column and remembers the choice.
+    pub(crate) fn toggle_column(&mut self, key: &str) {
+        self.settings.toggle_column(key);
+        self.save_settings();
+        let columns = columns_model(&self.settings);
+        self.with_ui(|ui| ui.global::<VaultUi>().set_columns(columns));
+    }
+
+    /// Goes back to the usual columns.
+    pub(crate) fn reset_columns(&mut self) {
+        self.settings.table_columns = DEFAULT_COLUMNS.iter().map(|c| (*c).to_owned()).collect();
+        self.save_settings();
+        let columns = columns_model(&self.settings);
+        self.with_ui(|ui| ui.global::<VaultUi>().set_columns(columns));
     }
 
     pub(crate) fn sort_by(&mut self, key: &str) {
@@ -1021,6 +1060,8 @@ fn field_text(
             "expiry date",
         ),
         "modified" => plain(&timefmt::iso_date(e.modified_at), "modified date"),
+        "created" => plain(&timefmt::iso_date(e.created_at), "created date"),
+        "tags" => plain(&e.fields.tags.join(", "), "tags"),
         other => match other
             .strip_prefix("custom:")
             .and_then(|n| e.fields.custom.iter().find(|c| c.name == n))

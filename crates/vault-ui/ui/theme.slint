@@ -7,22 +7,46 @@ export global Theme {
     in property <int> mode: 0;
     out property <bool> dark: root.mode == 2 || (root.mode == 0 && Palette.color-scheme == ColorScheme.dark);
 
+    /// Look of the light scheme: 0 default, 1 soft (warm paper), 2 high contrast.
+    in property <int> light-style: 0;
+    /// Look of the dark scheme: 0 default, 1 dimmed, 2 midnight (blue), 3 high contrast.
+    in property <int> dark-style: 0;
+    /// Accent colour: 0 teal, 1 blue, 2 violet, 3 pink, 4 orange, 5 graphite.
+    in property <int> accent-index: 0;
+    // Out-of-range values (from a settings file written by another version) fall back to the ends.
+    private property <int> ls: Math.clamp(root.light-style, 0, 2);
+    private property <int> ds: Math.clamp(root.dark-style, 0, 3);
+    private property <int> ac: Math.clamp(root.accent-index, 0, 5);
+
     // Surfaces
-    out property <color> bg: root.dark ? #0D1014 : #F4F5F7;          // window background, sidebar
-    out property <color> surface: root.dark ? #14181E : #FFFFFF;     // header, panels, cards
-    out property <color> raised: root.dark ? #1A2028 : #F9FAFB;      // table header, inputs at rest
-    out property <color> line: root.dark ? #262E39 : #E2E5EA;        // borders and dividers
-    out property <color> hover: root.dark ? #1A2028 : #ECEEF2;       // row and button hover
+    out property <color> bg: root.dark ? [#0D1014, #22272E, #0B1020, #000000][root.ds] : [#F4F5F7, #F3F1EC, #FFFFFF][root.ls];          // window background, sidebar
+    out property <color> surface: root.dark ? [#14181E, #2D333B, #111830, #0A0C10][root.ds] : [#FFFFFF, #FBFAF7, #FFFFFF][root.ls];     // header, panels, cards
+    out property <color> raised: root.dark ? [#1A2028, #333A43, #172040, #151B23][root.ds] : [#F9FAFB, #F6F4EF, #F2F2F2][root.ls];      // table header, inputs at rest
+    out property <color> line: root.dark ? [#262E39, #444C56, #26325A, #7A828E][root.ds] : [#E2E5EA, #DEDACF, #7B828C][root.ls];        // borders and dividers
+    out property <color> hover: root.dark ? [#1A2028, #373E47, #172040, #1C232C][root.ds] : [#ECEEF2, #EBE8E0, #E4E4E4][root.ls];       // row and button hover
 
     // Text
-    out property <color> text: root.dark ? #E9EDF2 : #161A20;
-    out property <color> muted: root.dark ? #A0AAB8 : #5A6372;
+    out property <color> text: root.dark ? [#E9EDF2, #ADBAC7, #E6EBFA, #FFFFFF][root.ds] : [#161A20, #1F1D1A, #000000][root.ls];
+    out property <color> muted: root.dark ? [#A0AAB8, #909DAB, #9FABCB, #C9D1D9][root.ds] : [#5A6372, #66615A, #353B44][root.ls];
 
-    // Accent (teal) and its tints
-    out property <color> accent: root.dark ? #2DBFAA : #0B7A6F;
-    out property <color> accent-fg: root.dark ? #04201B : #FFFFFF;   // text on an accent background
-    out property <color> accent-soft: root.dark ? #12312C : #E1F3F0; // selected row, soft badge
-    out property <color> accent-text: root.dark ? #4FDCC7 : #0B6B61; // accent-coloured text on soft
+    // Accent and its tints (the colour is chosen in the settings)
+    out property <color> accent: root.dark
+        ? [#2DBFAA, #6EA3FF, #A78BFA, #F472B6, #FB923C, #CBD5E1][root.ac]
+        : [#0B7A6F, #1D5FCE, #6B3FD6, #C21F6B, #B45309, #374151][root.ac];
+    out property <color> accent-fg: root.dark   // text on an accent background
+        ? [#04201B, #06142E, #1A0B40, #3A0620, #2B1200, #0F172A][root.ac]
+        : #FFFFFF;
+    out property <color> accent-soft: root.dark // selected row, soft badge
+        ? [#12312C, #14233F, #241A45, #3A1428, #3A2210, #2A313C][root.ac]
+        : [#E1F3F0, #E3ECFB, #EEE8FB, #FBE6EF, #FDEBD6, #E5E7EB][root.ac];
+    out property <color> accent-text: root.dark // accent-coloured text on soft
+        ? [#4FDCC7, #8DB7FF, #C0A8FF, #F79CCB, #FDAE6B, #E2E8F0][root.ac]
+        : [#0B6B61, #1A4FB0, #5A31BE, #A3195A, #924208, #1F2937][root.ac];
+
+    /// The accent colours as shown in the settings, for the scheme in use.
+    out property <[color]> accent-swatches: root.dark
+        ? [#2DBFAA, #6EA3FF, #A78BFA, #F472B6, #FB923C, #CBD5E1]
+        : [#0B7A6F, #1D5FCE, #6B3FD6, #C21F6B, #B45309, #374151];
 
     // Status
     out property <color> warn: root.dark ? #F2A34A : #9A4A08;

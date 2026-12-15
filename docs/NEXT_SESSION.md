@@ -56,12 +56,19 @@ Commit identity used so far: the GitHub noreply address.
    10,000-entry timing run (the vault saves synchronously after every change).
    Then tag v0.1.0 only after asking.
 
-## Requested during hand-testing, not started
+## Requested during hand-testing
 
-- **Keyboard shortcuts page** in Settings (list of shortcuts and short info).
-- **More themes** in Appearance: light styles (default, soft, high contrast) and dark styles (default,
-  dimmed, high contrast), plus accent colour choices, like GitHub's. Needs new settings fields, tokens in
-  `theme.slint`, and screenshots of each style.
+- **Keyboard shortcuts page** in Settings: done (page 4 of 5, lists every shortcut that exists in the
+  interface). Keep it in step when shortcuts change.
+- **More themes** in Appearance: done. Light styles default, soft, high contrast; dark styles default,
+  dimmed, midnight, high contrast; six accent colours (teal, blue, violet, pink, orange, graphite).
+  Stored as `light_style`, `dark_style` and `accent` in the settings file; tokens live in
+  `theme.slint`. Screenshots: run the tests with `PASSVAULT_SCREENSHOTS=<dir>`
+  (`appearance-*.png`). Not hand-checked in the real window yet.
+- **Table columns** are now chosen by the user (Columns button above the table): username, password,
+  address, group, tags, 2FA, strength, expires, modified, created, notes, files, favourite. Stored as
+  `table_columns` in the settings file; the catalogue is `TABLE_COLUMNS` in `settings.rs`. Sorting
+  works on the date and text columns. Not hand-checked in the real window yet.
 - **Lock when minimised** cannot work on Wayland (winit's `is_minimized()` is always `None`). Settings
   now shows a hint there. Possible later: a "lock when the window loses focus" option.
 

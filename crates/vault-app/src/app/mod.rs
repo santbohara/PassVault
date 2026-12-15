@@ -275,7 +275,18 @@ impl App {
 
     pub(crate) fn apply_theme(&self) {
         let mode = self.settings.theme.index();
-        self.with_ui(|ui| ui.global::<Theme>().set_mode(mode));
+        let (light, dark, accent) = (
+            i32::try_from(self.settings.light_style).unwrap_or(0),
+            i32::try_from(self.settings.dark_style).unwrap_or(0),
+            i32::try_from(self.settings.accent).unwrap_or(0),
+        );
+        self.with_ui(|ui| {
+            let t = ui.global::<Theme>();
+            t.set_mode(mode);
+            t.set_light_style(light);
+            t.set_dark_style(dark);
+            t.set_accent_index(accent);
+        });
     }
 
     pub(crate) fn save_settings(&mut self) {
@@ -525,6 +536,8 @@ pub fn install(app: &Rc<RefCell<App>>, ui: &AppWindow) {
     on!(VaultUi, on_nav_picked, |a, id| a.pick_nav(&id));
     on!(VaultUi, on_view_picked, |a, v| a.pick_view(v));
     on!(VaultUi, on_sort_by, |a, k| a.sort_by(&k));
+    on!(VaultUi, on_toggle_column, |a, k| a.toggle_column(&k));
+    on!(VaultUi, on_reset_columns, |a| a.reset_columns());
     on!(VaultUi, on_row_clicked, |a, id, ctrl, shift| a
         .row_clicked(&id, ctrl, shift));
     on!(VaultUi, on_row_activated, |a, id| a.copy(&id, "password"));

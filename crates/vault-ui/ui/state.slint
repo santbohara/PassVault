@@ -45,6 +45,21 @@ export struct EntryRow {
     selected: bool,
     /// 0 very weak to 4 very strong; -1 while not yet known.
     strength: int,
+    tags: string,
+    created: string,
+    /// The first line of the notes.
+    notes: string,
+    attachments: int,
+}
+
+/// A column of the table, as offered in the column picker.
+export struct ColumnInfo {
+    key: string,
+    title: string,
+    sortable: bool,
+    visible: bool,
+    /// Fixed width in pixels, or 0 to share the free space.
+    width: int,
 }
 
 export struct CustomRow {
@@ -184,6 +199,10 @@ export global VaultUi {
     in-out property <ViewMode> view: ViewMode.list;
     in property <string> sort-key: "title";
     in property <bool> sort-descending: false;
+    /// Every optional column, with whether it is shown.
+    in property <[ColumnInfo]> columns;
+    callback toggle-column(string);
+    callback reset-columns();
     in property <int> selected-count;
     in property <bool> in-bin;
 
@@ -294,6 +313,9 @@ export global Prefs {
     in-out property <bool> open;
     in-out property <int> page: 0;
     in-out property <int> theme: 0;
+    in-out property <int> light-style: 0;
+    in-out property <int> dark-style: 0;
+    in-out property <int> accent: 0;
     in-out property <int> auto-lock-index: 2;
     in-out property <int> clipboard-index: 1;
     in-out property <bool> lock-on-minimize: true;

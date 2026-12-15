@@ -5,14 +5,6 @@ import { PvButton, PvIconButton } from "../components/button.slint";
 import { PvBadge, PvCheck, Monogram, HRule } from "../components/controls.slint";
 import { VaultUi, EntryRow } from "../state.slint";
 
-// The table is wide, so columns that matter least are dropped first when the window is narrow.
-global Layout {
-    in property <length> table-width;
-    out property <bool> show-address: table-width >= 880px;
-    out property <bool> show-group: table-width >= 760px;
-    out property <bool> show-modified: table-width >= 1000px;
-}
-
 /// A column title that sorts the table when clicked.
 component HeaderCell inherits Rectangle {
     in property <string> text;
@@ -82,13 +74,46 @@ component Cell inherits Rectangle {
                 root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
         }
-        double-clicked => { VaultUi.copy(item.id, root.what); }
+        double-clicked => {
+            if root.what != "" {
+                VaultUi.copy(item.id, root.what);
+            }
+        }
     }
 }
 
 component TableRow inherits Rectangle {
     in property <EntryRow> item;
     callback menu(length, length);
+    pure function copyable(key: string) -> bool {
+        return key == "username" || key == "password" || key == "url" || key == "group" || key == "tags"
+            || key == "expires" || key == "modified" || key == "created" || key == "notes";
+    }
+    function text-of(key: string) -> string {
+        return key == "username" ? item.username
+            : key == "password" ? "••••••••••"
+            : key == "url" ? item.url
+            : key == "group" ? item.group
+            : key == "tags" ? (item.tags == "" ? "—" : item.tags)
+            : key == "totp" ? (item.has-totp ? "Yes" : "—")
+            : key == "strength" ? (item.strength < 0 ? "—" : ["Very weak", "Weak", "Fair", "Strong", "Very strong"][Math.clamp(item.strength, 0, 4)])
+            : key == "expires" ? (item.expires == "" ? "—" : item.expires)
+            : key == "modified" ? item.modified
+            : key == "created" ? item.created
+            : key == "notes" ? item.notes
+            : key == "attachments" ? (item.attachments > 0 ? item.attachments : "—")
+            : key == "favourite" ? (item.favourite ? "★" : "—")
+            : "";
+    }
+    function ink-of(key: string) -> color {
+        return key == "password" ? Theme.muted
+            : key == "url" ? Theme.info
+            : key == "expires" ? (item.expires == "" ? Theme.muted : item.expiry-level == 2 ? Theme.danger : Theme.warn)
+            : key == "strength" ? (item.strength < 0 ? Theme.muted : Theme.strength-color(item.strength))
+            : key == "favourite" ? (item.favourite ? Theme.warn : Theme.muted)
+            : key == "group" || key == "modified" || key == "created" || key == "tags" || key == "notes" || key == "attachments" || key == "totp" ? Theme.muted
+            : Theme.text;
+    }
     height: 42px;
     background: item.selected ? Theme.accent-soft : transparent;
     HorizontalLayout {
@@ -113,16 +138,20 @@ component TableRow inherits Rectangle {
             menu(x, y) => { root.menu(x, y); }
             Monogram { letter: item.initial; color-index: item.color; size: 26px; x: 10px; y: (parent.height - self.height) / 2; }
         }
-        Cell { item: item; what: "username"; text: item.username; horizontal-stretch: 2; min-width: 130px; menu(x, y) => { root.menu(x, y); } }
-        Cell {
+        for col in VaultUi.columns: Cell {
+            visible: col.visible;
             item: item;
-            what: "password";
-            text: "••••••••••";
-            mono: true;
-            ink: Theme.muted;
-            width: 140px;
+            what: root.copyable(col.key) ? col.key : "";
+            text: root.text-of(col.key);
+            mono: col.key == "password";
+            ink: root.ink-of(col.key);
+            weight: col.key == "expires" && item.expires != "" ? 600 : 400;
+            min-width: !col.visible ? 0px : col.width > 0 ? 56px : 80px;
+            preferred-width: !col.visible ? 0px : col.width > 0 ? col.width * 1px : 160px;
+            max-width: !col.visible ? 0px : col.width > 0 ? col.width * 1px : 100000px;
+            horizontal-stretch: col.visible && col.width == 0 ? 2 : 0;
             menu(x, y) => { root.menu(x, y); }
-            if item.strength >= 0: Rectangle {
+            if col.key == "password" && item.strength >= 0: Rectangle {
                 x: parent.width - 20px;
                 y: (parent.height - self.height) / 2;
                 width: 8px;
@@ -131,18 +160,6 @@ component TableRow inherits Rectangle {
                 background: Theme.strength-color(item.strength);
             }
         }
-        if Layout.show-address: Cell { item: item; what: "url"; text: item.url; ink: Theme.info; horizontal-stretch: 2; min-width: 140px; menu(x, y) => { root.menu(x, y); } }
-        if Layout.show-group: Cell { item: item; what: "group"; text: item.group; ink: Theme.muted; width: 120px; menu(x, y) => { root.menu(x, y); } }
-        Cell {
-            item: item;
-            what: "expires";
-            text: item.expires == "" ? "—" : item.expires;
-            ink: item.expires == "" ? Theme.muted : item.expiry-level == 2 ? Theme.danger : Theme.warn;
-            weight: item.expires == "" ? 400 : 600;
-            width: 90px;
-            menu(x, y) => { root.menu(x, y); }
-        }
-        if Layout.show-modified: Cell { item: item; what: "modified"; text: item.modified; ink: Theme.muted; width: 110px; menu(x, y) => { root.menu(x, y); } }
         Rectangle {
             width: 44px;
             PvIconButton {
@@ -165,9 +182,6 @@ component TableRow inherits Rectangle {
 export component TablePane inherits Rectangle {
     background: Theme.surface;
     callback menu(string, length, length);
-    // Narrow windows hide some columns.
-    changed width => { Layout.table-width = root.width; }
-    init => { Layout.table-width = root.width; }
 
     VerticalLayout {
         // Title, count, and the bar that appears when several rows are ticked
@@ -183,6 +197,11 @@ export component TablePane inherits Rectangle {
                     horizontal-stretch: 1;
                     Text { text: VaultUi.list-title; font-size: 15px; font-weight: 700; color: Theme.text; overflow: elide; }
                     Text { text: VaultUi.count-text; font-size: 11px; color: Theme.muted; overflow: elide; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 0;
+                    PvButton { text: "Columns"; icon: "sliders"; kind: "ghost"; height: 32px; clicked => { columns-popup.show(); } }
                 }
                 if VaultUi.selected-count > 1: Rectangle {
                     VerticalLayout {
@@ -208,12 +227,15 @@ export component TablePane inherits Rectangle {
             HorizontalLayout {
                 Rectangle { width: 44px; }
                 HeaderCell { text: "Title"; key: "title"; horizontal-stretch: 3; min-width: 200px; }
-                HeaderCell { text: "Username"; key: "username"; horizontal-stretch: 2; min-width: 130px; }
-                HeaderCell { text: "Password"; key: ""; width: 140px; }
-                if Layout.show-address: HeaderCell { text: "Address"; key: "url"; horizontal-stretch: 2; min-width: 140px; }
-                if Layout.show-group: HeaderCell { text: "Group"; key: "group"; width: 120px; }
-                HeaderCell { text: "Expires"; key: "expires"; width: 90px; }
-                if Layout.show-modified: HeaderCell { text: "Modified"; key: "modified"; width: 110px; }
+                for col in VaultUi.columns: HeaderCell {
+                    visible: col.visible;
+                    text: col.title;
+                    key: col.sortable ? col.key : "";
+                    min-width: !col.visible ? 0px : col.width > 0 ? 56px : 80px;
+            preferred-width: !col.visible ? 0px : col.width > 0 ? col.width * 1px : 160px;
+                    max-width: !col.visible ? 0px : col.width > 0 ? col.width * 1px : 100000px;
+                    horizontal-stretch: col.visible && col.width == 0 ? 2 : 0;
+                }
                 Rectangle { width: 44px; }
             }
             HRule { y: parent.height - 1px; }
@@ -252,6 +274,41 @@ export component TablePane inherits Rectangle {
                 VerticalLayout { alignment: center; PvButton { text: "Copy password"; icon: "key"; height: 34px; clicked => { VaultUi.copy(VaultUi.detail.id, "password"); } } }
                 if VaultUi.detail.has-totp: VerticalLayout { alignment: center; PvButton { text: "Copy code"; icon: "clock"; height: 34px; clicked => { VaultUi.copy(VaultUi.detail.id, "totp"); } } }
                 VerticalLayout { alignment: center; PvButton { text: "Edit"; icon: "edit"; kind: "primary"; height: 34px; clicked => { VaultUi.edit-entry(VaultUi.detail.id); } } }
+            }
+        }
+    }
+
+    columns-popup := PopupWindow {
+        x: root.width - 250px;
+        y: 52px;
+        width: 234px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.line;
+            drop-shadow-blur: 20px;
+            drop-shadow-color: #00000055;
+            drop-shadow-offset-y: 6px;
+            VerticalLayout {
+                padding: 8px;
+                spacing: 1px;
+                Rectangle { height: 26px; Text { text: "Columns shown"; font-size: 12px; font-weight: 700; color: Theme.muted; x: 6px; vertical-alignment: center; } }
+                for col in VaultUi.columns: Rectangle {
+                    height: 32px;
+                    border-radius: 6px;
+                    background: line-ta.has-hover ? Theme.hover : transparent;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        spacing: 10px;
+                        VerticalLayout { alignment: center; PvCheck { checked: col.visible; label: col.title; } }
+                        Text { text: col.title; font-size: 13px; color: Theme.text; vertical-alignment: center; }
+                    }
+                    line-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { VaultUi.toggle-column(col.key); } }
+                }
+                Rectangle { height: 4px; }
+                PvButton { text: "Back to usual columns"; kind: "ghost"; height: 30px; clicked => { VaultUi.reset-columns(); } }
             }
         }
     }
