@@ -1,0 +1,386 @@
+// The contract between the interface and the Rust logic in `vault-app`.
+//
+// The interface owns no data and makes no decisions: it shows what these globals hold and reports what
+// the user did through the callbacks. Rust sets the `in` properties and handles the callbacks.
+
+export enum Screen { welcome, unlock, create, vault }
+export enum ViewMode { list, table }
+
+// ---- data shown in lists ------------------------------------------------------------------------------
+
+/// A vault file the user opened before.
+export struct RecentVault {
+    name: string,
+    path: string,
+    /// "~/Documents/Vaults" and when it was last saved.
+    detail: string,
+}
+
+/// One line of the sidebar. `kind`: 0 heading, 1 smart filter, 2 group, 3 tag, 4 recycle bin.
+export struct NavItem {
+    id: string,
+    label: string,
+    count: int,
+    kind: int,
+    depth: int,
+    icon: string,
+}
+
+/// One entry in the list or table. Passwords never appear here.
+export struct EntryRow {
+    id: string,
+    title: string,
+    /// The first letter of the title, capitalised, for the avatar.
+    initial: string,
+    username: string,
+    url: string,
+    group: string,
+    expires: string,
+    /// 0 none, 1 expires soon, 2 expired.
+    expiry-level: int,
+    modified: string,
+    has-totp: bool,
+    favourite: bool,
+    color: int,
+    selected: bool,
+    /// 0 very weak to 4 very strong; -1 while not yet known.
+    strength: int,
+}
+
+export struct CustomRow {
+    name: string,
+    value: string,
+    protected: bool,
+}
+
+/// Everything the detail panel shows about the selected entry, except the password itself.
+export struct DetailData {
+    id: string,
+    title: string,
+    initial: string,
+    group-path: string,
+    color: int,
+    favourite: bool,
+    deleted: bool,
+    username: string,
+    url: string,
+    notes: string,
+    has-password: bool,
+    /// 0 very weak to 4 very strong.
+    strength: int,
+    strength-text: string,
+    has-totp: bool,
+    expires: string,
+    expiry-level: int,
+    meta: string,
+    tags: [string],
+    custom: [CustomRow],
+}
+
+/// A choice of encryption strength in the create-vault form.
+export struct Preset {
+    name: string,
+    memory: string,
+    time: string,
+}
+
+/// An item in the file picker. `kind`: 0 folder, 1 file, 2 parent folder.
+export struct PickerItem {
+    name: string,
+    kind: int,
+    detail: string,
+}
+
+/// An option in a drop-down (groups, for example).
+export struct Choice {
+    id: string,
+    /// The group's own name, indented by `depth` in lists.
+    label: string,
+    /// The whole path ("Work › Cloud"), shown once chosen.
+    path: string,
+    depth: int,
+}
+
+// ---- global state -------------------------------------------------------------------------------------
+
+/// Which screen is showing, and things that float above every screen.
+export global Shell {
+    in-out property <Screen> screen: Screen.welcome;
+    in property <string> title: "PassVault";
+    /// A work-in-progress curtain (key derivation, importing). Empty text hides it.
+    in property <string> busy-text;
+    /// A short message at the bottom of the window. Rust clears it after a moment.
+    in property <string> toast;
+    in property <bool> toast-is-error: false;
+    in property <string> version: "0.0.0";
+}
+
+/// The unlock screen and the first-run welcome.
+export global Gate {
+    in property <[RecentVault]> recents;
+    /// The vault that "Unlock" opens (the most recent one, unless the user picked another).
+    in property <string> vault-name;
+    in property <string> vault-detail;
+    in property <string> vault-path;
+    in property <string> keyfile-label;
+    in property <string> error;
+    in property <string> kdf-note;
+
+    callback unlock(string /* password */);
+    callback pick-recent(string /* path */);
+    callback forget-recent(string /* path */);
+    callback choose-keyfile();
+    callback clear-keyfile();
+    callback open-other();
+    callback create-new();
+    callback import-keepass();
+}
+
+/// The create-vault form, which doubles as the KeePass import form.
+export global Create {
+    in property <bool> importing;
+    in-out property <string> name;
+    in property <string> location;
+    in property <string> keyfile-label;
+    in property <int> preset;
+    in property <[Preset]> presets;
+    /// Strength of the password being typed: -1 none, 0 very weak ... 4 very strong.
+    in property <int> rating: -1;
+    in property <string> rating-text;
+    in property <string> hint;
+    in property <string> error;
+    // Import only
+    in property <string> source-label;
+    in property <string> source-keyfile-label;
+
+    callback password-edited(string);
+    callback browse-location();
+    callback choose-preset(int);
+    callback generate-keyfile();
+    callback choose-keyfile();
+    callback clear-keyfile();
+    callback choose-source();
+    callback choose-source-keyfile();
+    callback submit(string /* password */, string /* confirmation */, string /* source password */);
+    callback cancel();
+}
+
+/// The open vault: sidebar, list or table, detail panel.
+export global VaultUi {
+    in property <string> name;
+    in property <string> file-label;
+    in property <string> status;
+    in property <int> total;
+    in property <string> auto-lock-text;
+
+    in property <[NavItem]> nav;
+    in property <string> nav-id: "all";
+    in property <string> list-title;
+    in property <string> count-text;
+    in property <[EntryRow]> rows;
+    in property <string> empty-title;
+    in property <string> empty-hint;
+    in-out property <string> query;
+    in-out property <ViewMode> view: ViewMode.list;
+    in property <string> sort-key: "title";
+    in property <bool> sort-descending: false;
+    in property <int> selected-count;
+    in property <bool> in-bin;
+
+    in property <bool> has-detail;
+    in property <DetailData> detail;
+    in property <string> revealed-password;
+    in property <string> totp-code;
+    in property <int> totp-seconds;
+    in property <int> totp-period: 30;
+    /// A cell the user just copied, shown briefly highlighted: "<entry id>:<column>".
+    in property <string> flash;
+
+    callback query-edited(string);
+    callback nav-picked(string);
+    callback view-picked(ViewMode);
+    callback sort-by(string);
+    callback row-clicked(string /* id */, bool /* ctrl */, bool /* shift */);
+    callback row-activated(string /* id */);
+    callback move-selection(int /* +1 down, -1 up */);
+    callback toggle-checked(string /* id */);
+    callback copy(string /* id */, string /* what: username | password | totp | url | notes */);
+    callback toggle-reveal();
+    callback toggle-favourite(string /* id */);
+    callback new-entry();
+    callback edit-entry(string /* id */);
+    callback duplicate-entry(string /* id */);
+    callback delete-entries();
+    callback restore-entries();
+    callback purge-entries();
+    callback empty-bin();
+    callback move-selected();
+    callback add-group();
+    callback open-url(string /* id */);
+    callback lock();
+    callback open-settings();
+    callback open-generator();
+    callback clear-selection();
+}
+
+/// The entry editor (a dialog).
+export global Editor {
+    in-out property <bool> open;
+    in property <bool> is-new;
+    in property <string> heading;
+    in property <string> subheading;
+    in-out property <string> title;
+    /// The first letter of the title, capitalised, for the avatar.
+    in property <string> initial;
+    in-out property <string> username;
+    in-out property <string> password;
+    in-out property <string> url;
+    in-out property <string> notes;
+    in-out property <string> totp;
+    in-out property <string> tags-text;
+    in-out property <string> expires;
+    in-out property <bool> has-expiry;
+    in-out property <int> color: 0;
+    in-out property <int> group: 0;
+    in property <[Choice]> groups;
+    in-out property <[CustomRow]> custom;
+    in property <int> rating: -1;
+    in property <string> rating-text;
+    in property <string> totp-preview;
+    in property <string> error;
+    in property <bool> password-visible: false;
+
+    callback title-edited(string);
+    callback password-edited(string);
+    callback totp-edited(string);
+    callback generate();
+    callback add-custom();
+    callback remove-custom(int);
+    callback custom-edited(int, string /* name */, string /* value */);
+    callback custom-protected(int, bool);
+    callback save();
+    callback cancel();
+}
+
+/// The password generator (a dialog).
+export global Generator {
+    in-out property <bool> open;
+    /// Set when the generator was opened from the entry editor, so it can offer "Use this password".
+    in property <bool> for-editor;
+    in-out property <int> mode: 0; // 0 characters, 1 passphrase
+    in-out property <int> length: 20;
+    in-out property <bool> lowercase: true;
+    in-out property <bool> uppercase: true;
+    in-out property <bool> digits: true;
+    in-out property <bool> symbols: true;
+    in-out property <bool> exclude-ambiguous: false;
+    in-out property <int> words: 5;
+    in-out property <bool> capitalize: false;
+    in-out property <bool> append-number: false;
+    in property <string> result;
+    in property <int> rating: -1;
+    in property <string> rating-text;
+    in property <string> note;
+
+    callback changed();
+    callback regenerate();
+    callback copy();
+    callback use-password();
+    callback close();
+}
+
+/// The settings dialog.
+export global Prefs {
+    in-out property <bool> open;
+    in-out property <int> page: 0;
+    in-out property <int> theme: 0;
+    in-out property <int> auto-lock-index: 2;
+    in-out property <int> clipboard-index: 1;
+    in-out property <bool> lock-on-minimize: true;
+    in-out property <bool> tray-icon: true;
+    in-out property <bool> minimize-to-tray: false;
+    in-out property <bool> close-to-tray: false;
+    in-out property <bool> start-minimized: false;
+    in-out property <int> bin-days-index: 2;
+    in property <[string]> auto-lock-options;
+    in property <[string]> clipboard-options;
+    in property <[string]> bin-days-options;
+    in property <string> portable-note;
+    in property <string> settings-path;
+    in property <string> version;
+    in property <bool> vault-open;
+
+    callback changed();
+    callback change-master();
+    callback close();
+}
+
+/// The "change master password" dialog.
+export global ChangeMaster {
+    in-out property <bool> open;
+    in property <string> error;
+    in property <int> rating: -1;
+    in property <string> rating-text;
+    in property <string> keyfile-label;
+    callback password-edited(string);
+    callback choose-keyfile();
+    callback clear-keyfile();
+    callback generate-keyfile();
+    callback submit(string /* current */, string /* new */, string /* confirmation */);
+    callback close();
+}
+
+/// The built-in file picker.
+export global Picker {
+    in-out property <bool> open;
+    in property <string> heading;
+    /// 0 open a file, 1 choose where to save a new file.
+    in property <int> mode: 0;
+    in property <string> folder;
+    in property <[PickerItem]> items;
+    in-out property <string> file-name;
+    in property <string> hint;
+    in property <string> confirm-label: "Open";
+    in property <string> error;
+
+    callback go-up();
+    callback enter(string /* folder name */);
+    callback choose(string /* file name */);
+    callback go-home();
+    callback confirm();
+    callback cancel();
+}
+
+/// A yes/no question.
+export global Confirm {
+    in-out property <bool> open;
+    in property <string> heading;
+    in property <string> body;
+    in property <string> accept-label: "OK";
+    in property <string> alternate-label;
+    in property <bool> dangerous: false;
+    /// When not empty, the dialog shows a text box with this label; the text is in `input`.
+    in property <string> input-label;
+    in-out property <string> input;
+    callback accepted();
+    callback alternate();
+    callback cancelled();
+}
+
+/// A message the user must acknowledge, such as the import report.
+export global Notice {
+    in-out property <bool> open;
+    in property <string> heading;
+    in property <string> body;
+    in property <bool> is-error: false;
+    callback closed();
+}
+
+/// A list of groups to choose from ("Move to...").
+export global GroupPicker {
+    in-out property <bool> open;
+    in property <string> heading;
+    in property <[Choice]> groups;
+    callback picked(int);
+    callback cancelled();
+}

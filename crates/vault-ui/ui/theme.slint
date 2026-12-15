@@ -1,0 +1,52 @@
+// Design tokens, taken from the approved design (design/canvas). Every colour in the interface comes from
+// here, so light, dark and "follow the system" are one switch.
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    /// 0 = follow the system, 1 = light, 2 = dark. Set from the user's settings.
+    in property <int> mode: 0;
+    out property <bool> dark: root.mode == 2 || (root.mode == 0 && Palette.color-scheme == ColorScheme.dark);
+
+    // Surfaces
+    out property <color> bg: root.dark ? #0D1014 : #F4F5F7;          // window background, sidebar
+    out property <color> surface: root.dark ? #14181E : #FFFFFF;     // header, panels, cards
+    out property <color> raised: root.dark ? #1A2028 : #F9FAFB;      // table header, inputs at rest
+    out property <color> line: root.dark ? #262E39 : #E2E5EA;        // borders and dividers
+    out property <color> hover: root.dark ? #1A2028 : #ECEEF2;       // row and button hover
+
+    // Text
+    out property <color> text: root.dark ? #E9EDF2 : #161A20;
+    out property <color> muted: root.dark ? #A0AAB8 : #5A6372;
+
+    // Accent (teal) and its tints
+    out property <color> accent: root.dark ? #2DBFAA : #0B7A6F;
+    out property <color> accent-fg: root.dark ? #04201B : #FFFFFF;   // text on an accent background
+    out property <color> accent-soft: root.dark ? #12312C : #E1F3F0; // selected row, soft badge
+    out property <color> accent-text: root.dark ? #4FDCC7 : #0B6B61; // accent-coloured text on soft
+
+    // Status
+    out property <color> warn: root.dark ? #F2A34A : #9A4A08;
+    out property <color> warn-soft: root.dark ? #33260F : #FEF3E2;
+    out property <color> danger: root.dark ? #FF8A80 : #B42318;
+    out property <color> info: root.dark ? #8DB2FF : #2456C8;
+
+    // Colours for entry monogram avatars; an entry stores an index into this list.
+    out property <[color]> avatar: [#0F766E, #1D4ED8, #9A4A08, #6D28D9, #BE185D, #475569];
+
+    // Type and shape
+    out property <string> font-sans: "Inter";
+    out property <string> font-mono: "JetBrains Mono";
+    out property <length> radius: 10px;
+    out property <length> radius-small: 6px;
+    out property <length> radius-large: 14px;
+
+    /// A colour for an entry's avatar. Out-of-range values wrap, so any stored index is safe.
+    pure public function avatar-color(index: int) -> color {
+        return root.avatar[Math.mod(Math.max(index, 0), 6)];
+    }
+
+    /// Strength rating 0 (very weak) to 4 (very strong) as a colour.
+    pure public function strength-color(rating: int) -> color {
+        return rating <= 1 ? root.danger : rating == 2 ? root.warn : rating == 3 ? root.info : root.accent;
+    }
+}

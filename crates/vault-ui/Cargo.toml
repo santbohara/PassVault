@@ -1,0 +1,48 @@
+[package]
+name = "vault-ui"
+description = "PassVault's user interface, written in Slint. Contains the .slint files and the Rust code Slint generates from them, and nothing else."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lib]
+name = "vault_ui"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+# No default features: they would pull in the accessibility stack (a second D-Bus client) and the Qt
+# backend. Accessibility is planned for v1 and will be added deliberately. `system-tray` is Slint's own
+# tray icon; `renderer-software` is the fallback when no OpenGL is available.
+slint = { version = "1.19", default-features = false, features = [
+    "std",
+    "backend-winit", "backend-winit-wayland", "backend-winit-x11",
+    "renderer-femtovg",
+    "renderer-software",
+    "compat-1-2",
+    "system-tray",
+] }
+
+# Slint finds system fonts through fontconfig on Linux. Loading the library at run time (instead of
+# linking it) means building needs no `libfontconfig-dev` package, and the program still starts on a
+# machine without it, using the bundled fonts.
+# Headless rendering for tests (screenshots). Never part of the application.
+png = { version = "0.18", optional = true }
+
+[target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
+fontique = { version = "0.12", features = ["fontconfig-dlopen"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[features]
+testing = ["dep:png"]
+
+[dev-dependencies]
+vault-ui = { path = ".", features = ["testing"] }

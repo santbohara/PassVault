@@ -1,0 +1,128 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+
+/// A one-line text box. With `password` the text is hidden. `@children` go at the right end (for example
+/// a show/hide button).
+export component PvField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> password: false;
+    in property <bool> mono: false;
+    in property <bool> invalid: false;
+    in property <bool> enabled: true;
+    in property <bool> read-only: false;
+    in property <string> icon;
+    in property <length> font-size: 14px;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(string);
+    callback accepted();
+    callback escaped();
+
+    public function focus-field() { input.focus(); }
+    public function select-field() { input.select-all(); }
+
+    height: 40px;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: root.invalid ? Theme.danger : input.has-focus ? Theme.accent : Theme.line;
+    background: root.enabled ? Theme.surface : Theme.raised;
+    opacity: root.enabled ? 1 : 0.7;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 8px;
+        if root.icon != "": Icon {
+            name: root.icon;
+            size: 16px;
+            color: Theme.muted;
+            y: (parent.height - self.height) / 2;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            if root.text == "" && root.placeholder != "": Text {
+                x: 0;
+                width: parent.width;
+                text: root.placeholder;
+                color: Theme.muted;
+                font-size: root.font-size;
+                font-family: root.mono ? Theme.font-mono : Theme.font-sans;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            input := TextInput {
+                text <=> root.text;
+                enabled: root.enabled;
+                read-only: root.read-only;
+                single-line: true;
+                input-type: root.password ? InputType.password : InputType.text;
+                font-size: root.font-size;
+                font-family: root.mono ? Theme.font-mono : Theme.font-sans;
+                color: Theme.text;
+                selection-background-color: Theme.accent;
+                selection-foreground-color: Theme.accent-fg;
+                vertical-alignment: center;
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(); }
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        root.escaped();
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+        }
+        @children
+    }
+}
+
+/// A text box with several lines, for notes.
+export component PvTextArea inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <length> font-size: 13px;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(string);
+
+    min-height: 80px;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.line;
+    background: Theme.surface;
+    clip: true;
+
+    Flickable {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        content-height: max(self.height, input.preferred-height + 20px);
+        if root.text == "" && root.placeholder != "": Text {
+            x: 12px;
+            y: 10px;
+            width: parent.width - 24px;
+            text: root.placeholder;
+            color: Theme.muted;
+            font-size: root.font-size;
+        }
+        input := TextInput {
+            x: 12px;
+            y: 10px;
+            width: parent.width - 24px;
+            text <=> root.text;
+            wrap: word-wrap;
+            single-line: false;
+            font-size: root.font-size;
+            font-family: Theme.font-sans;
+            color: Theme.text;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.accent-fg;
+            edited => { root.edited(self.text); }
+        }
+    }
+}

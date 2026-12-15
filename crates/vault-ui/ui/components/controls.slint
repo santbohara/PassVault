@@ -1,0 +1,260 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+
+/// An on/off switch.
+export component PvSwitch inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback toggled(bool);
+
+    width: 40px;
+    height: 24px;
+    border-radius: 12px;
+    background: root.checked ? Theme.accent : Theme.line;
+    border-width: fs.has-focus ? 2px : 0px;
+    border-color: Theme.accent-text;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checked: root.checked;
+
+    Rectangle {
+        x: root.checked ? parent.width - self.width - 3px : 3px;
+        y: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: root.checked ? Theme.accent-fg : Theme.surface;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" {
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+/// A square check box.
+export component PvCheck inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback toggled(bool);
+
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border-width: 1.5px;
+    border-color: root.checked ? Theme.accent : Theme.muted;
+    background: root.checked ? Theme.accent : transparent;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: checkbox;
+    accessible-label: root.label;
+    accessible-checked: root.checked;
+
+    if root.checked: Icon {
+        name: "check";
+        size: 14px;
+        color: Theme.accent-fg;
+        x: 1px;
+        y: 1px;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+/// A row of mutually exclusive choices, drawn as one segmented bar.
+export component PvSegmented inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> current;
+    callback selected(int);
+
+    height: 38px;
+    border-radius: Theme.radius;
+    background: Theme.line;
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 3px;
+        for option[i] in root.options: Rectangle {
+            border-radius: 8px;
+            background: i == root.current ? Theme.surface : transparent;
+            Text {
+                text: option;
+                color: i == root.current ? Theme.text : Theme.muted;
+                font-size: 13px;
+                font-weight: i == root.current ? 600 : 500;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    root.current = i;
+                    root.selected(i);
+                }
+            }
+        }
+    }
+}
+
+/// A small rounded label.
+export component PvBadge inherits Rectangle {
+    in property <string> text;
+    in property <color> ink: Theme.accent-text;
+    in property <color> fill: Theme.accent-soft;
+    background: root.fill;
+    border-radius: 6px;
+    height: 20px;
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        Text {
+            text: root.text;
+            color: root.ink;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+/// A keyboard shortcut hint, like "Ctrl K".
+export component PvKey inherits Rectangle {
+    in property <string> text;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: 6px;
+    background: Theme.surface;
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        padding-top: 2px;
+        padding-bottom: 2px;
+        Text { text: root.text; color: Theme.muted; font-size: 11px; vertical-alignment: center; }
+    }
+}
+
+/// A letter on a coloured tile, standing in for a site icon (no icons are fetched from the internet).
+export component Monogram inherits Rectangle {
+    /// The letter to show (the first letter of the entry's title, capitalised by the caller).
+    in property <string> letter;
+    in property <int> color-index: 0;
+    in property <length> size: 36px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size * 0.28;
+    background: Theme.avatar-color(root.color-index);
+    Text {
+        text: root.letter == "" ? "?" : root.letter;
+        color: #FFFFFF;
+        font-size: root.size * 0.42;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+/// Five segments that fill up with the rating (0 very weak to 4 very strong); -1 leaves them all empty.
+export component StrengthBar inherits Rectangle {
+    in property <int> rating: -1;
+    height: 6px;
+    HorizontalLayout {
+        spacing: 4px;
+        for i in 5: Rectangle {
+            border-radius: 3px;
+            background: i <= root.rating ? Theme.strength-color(root.rating) : Theme.line;
+        }
+    }
+}
+
+/// A thin horizontal dividing line (it stretches across its layout).
+export component HRule inherits Rectangle {
+    background: Theme.line;
+    height: 1px;
+}
+
+/// A thin vertical dividing line (it stretches down its layout).
+export component VRule inherits Rectangle {
+    background: Theme.line;
+    width: 1px;
+}
+
+/// A slider for whole numbers. `changed` fires only when the user moves it.
+export component PvSlider inherits Rectangle {
+    in-out property <int> value: 0;
+    in property <int> minimum: 0;
+    in property <int> maximum: 100;
+    callback changed(int);
+
+    height: 24px;
+    private property <float> fraction: (root.value - root.minimum) / max(root.maximum - root.minimum, 1);
+    private property <length> knob: 18px;
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        x: 0;
+        width: parent.width;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.line;
+        Rectangle {
+            x: 0;
+            width: root.knob / 2 + root.fraction * (parent.width - root.knob);
+            height: parent.height;
+            border-radius: 2px;
+            background: Theme.accent;
+        }
+    }
+    Rectangle {
+        x: root.fraction * (parent.width - self.width);
+        y: (parent.height - self.height) / 2;
+        width: root.knob;
+        height: root.knob;
+        border-radius: root.knob / 2;
+        background: Theme.surface;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+    TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.update(self.mouse-x);
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.update(self.mouse-x);
+            }
+        }
+    }
+    function update(x: length) {
+        root.value = clamp(
+            round(root.minimum + (x - root.knob / 2) / max(root.width - root.knob, 1px) * (root.maximum - root.minimum)),
+            root.minimum,
+            root.maximum);
+        root.changed(root.value);
+    }
+}

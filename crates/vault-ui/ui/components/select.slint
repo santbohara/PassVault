@@ -1,0 +1,67 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { Choice } from "../state.slint";
+
+/// A drop-down list of choices (groups, for example). Shows `label` and opens a list; `depth` indents.
+export component PvSelect inherits Rectangle {
+    in property <[Choice]> choices;
+    in property <string> label;
+    in property <string> icon: "folder";
+    callback picked(int);
+
+    height: 40px;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: opener.has-hover ? Theme.accent : Theme.line;
+    background: Theme.surface;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+        Icon { name: root.icon; size: 16px; color: Theme.muted; y: (parent.height - self.height) / 2; }
+        Text { text: root.label; font-size: 14px; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        Icon { name: "chevron-down"; size: 16px; color: Theme.muted; y: (parent.height - self.height) / 2; }
+    }
+    opener := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { list.show(); } }
+
+    list := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        height: min(root.choices.length * 34px + 12px, 260px);
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.line;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000044;
+            ScrollView {
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 1px;
+                    for choice[i] in root.choices: Rectangle {
+                        height: 33px;
+                        border-radius: 8px;
+                        background: ta.has-hover ? Theme.hover : transparent;
+                        Text {
+                            x: 10px + choice.depth * 16px;
+                            width: parent.width - 20px - choice.depth * 16px;
+                            text: choice.label;
+                            font-size: 13px;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        ta := TouchArea {
+                            mouse-cursor: MouseCursor.pointer;
+                            clicked => { root.picked(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

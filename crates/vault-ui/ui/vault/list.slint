@@ -1,0 +1,292 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { PvButton, PvIconButton } from "../components/button.slint";
+import { PvBadge, Monogram, StrengthBar, HRule } from "../components/controls.slint";
+import { VaultUi, EntryRow } from "../state.slint";
+
+/// One entry in the card list.
+component EntryItem inherits Rectangle {
+    in property <EntryRow> item;
+    callback menu(length, length);
+    height: 60px;
+    background: item.selected ? Theme.accent-soft : ta.has-hover ? Theme.hover : transparent;
+    if item.selected: Rectangle { x: 0; width: 3px; background: Theme.accent; }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Monogram { letter: item.initial; color-index: item.color; size: 36px; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text { text: item.title == "" ? "(untitled)" : item.title; font-size: 13px; font-weight: 600; color: Theme.text; overflow: elide; }
+            Text { text: item.username; font-size: 12px; color: Theme.muted; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 6px;
+                if item.expires != "": Text {
+                    text: item.expires;
+                    font-size: 11px;
+                    font-weight: 600;
+                    color: item.expiry-level == 2 ? Theme.danger : Theme.warn;
+                    vertical-alignment: center;
+                }
+                if item.has-totp: PvBadge { text: "2FA"; }
+                if item.favourite: Icon { name: "star"; solid: true; size: 14px; color: Theme.warn; y: 3px; }
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                VaultUi.row-clicked(item.id, event.modifiers.control || event.modifiers.meta, event.modifiers.shift);
+            } else if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                VaultUi.row-clicked(item.id, false, false);
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        double-clicked => { VaultUi.row-activated(item.id); }
+    }
+}
+
+export component EntryList inherits Rectangle {
+    background: Theme.surface;
+    callback menu(string, length, length);
+    VerticalLayout {
+        // Title and count
+        Rectangle {
+            height: 56px;
+            VerticalLayout {
+                alignment: center;
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 2px;
+                Text { text: VaultUi.list-title; font-size: 15px; font-weight: 700; color: Theme.text; overflow: elide; }
+                Text { text: VaultUi.count-text; font-size: 11px; color: Theme.muted; overflow: elide; }
+            }
+            HRule { y: parent.height - 1px; }
+        }
+        if VaultUi.rows.length == 0: VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            padding: 24px;
+            Icon { name: "shield"; size: 30px; color: Theme.muted; x: (parent.width - 48px - self.width) / 2; }
+            Text { text: VaultUi.empty-title; font-size: 14px; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
+            Text { text: VaultUi.empty-hint; font-size: 12px; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
+        }
+        if VaultUi.rows.length > 0: ListView {
+            for row in VaultUi.rows: EntryItem {
+                item: row;
+                menu(x, y) => { root.menu(row.id, x, y); }
+            }
+        }
+    }
+}
+
+/// A labelled value in the detail panel, with copy and optional extra buttons (`@children`).
+component FieldCard inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> copy-what;
+    in property <bool> mono: false;
+    in property <bool> secret: false;
+    in property <color> value-color: Theme.text;
+    in property <length> value-size: 14px;
+    in property <bool> multiline: false;
+    out property <bool> hover: ta.has-hover;
+    height: body.preferred-height + 26px;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: ta.has-hover && root.copy-what != "" ? Theme.raised : Theme.surface;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 8px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 6px;
+        body := VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+            Text { text: root.label; font-size: 10px; font-weight: 700; color: Theme.muted; }
+            Text {
+                text: root.value;
+                font-size: root.value-size;
+                font-family: root.mono ? Theme.font-mono : Theme.font-sans;
+                color: root.value-color;
+                wrap: root.multiline ? word-wrap : no-wrap;
+                overflow: elide;
+            }
+        }
+        @children
+        if root.copy-what != "": VerticalLayout {
+            alignment: center;
+            PvIconButton {
+                icon: "copy";
+                label: "Copy " + root.label;
+                size: 30px;
+                icon-size: 15px;
+                clicked => { VaultUi.copy(VaultUi.detail.id, root.copy-what); }
+            }
+        }
+    }
+    ta := TouchArea {
+        enabled: root.copy-what != "";
+        mouse-cursor: MouseCursor.pointer;
+        width: parent.width - 100px;
+        clicked => { VaultUi.copy(VaultUi.detail.id, root.copy-what); }
+    }
+}
+
+export component DetailPanel inherits Rectangle {
+    background: Theme.bg;
+    callback menu(string, length, length);
+
+    if !VaultUi.has-detail: VerticalLayout {
+        alignment: center;
+        spacing: 10px;
+        Icon { name: "shield-check"; size: 34px; color: Theme.muted; x: (parent.width - self.width) / 2; }
+        Text { text: "Select an entry to see its details."; font-size: 13px; color: Theme.muted; horizontal-alignment: center; }
+    }
+    if VaultUi.has-detail: ScrollView {
+        VerticalLayout {
+            padding: 24px;
+            spacing: 12px;
+            // Heading
+            HorizontalLayout {
+                spacing: 14px;
+                VerticalLayout { alignment: center; Monogram { letter: VaultUi.detail.initial; color-index: VaultUi.detail.color; size: 48px; } }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text { text: VaultUi.detail.title == "" ? "(untitled)" : VaultUi.detail.title; font-size: 20px; font-weight: 700; color: Theme.text; overflow: elide; }
+                    Text { text: VaultUi.detail.group-path; font-size: 12px; color: Theme.muted; overflow: elide; }
+                }
+                if !VaultUi.detail.deleted: VerticalLayout {
+                    alignment: center;
+                    PvIconButton {
+                        icon: "star";
+                        solid: VaultUi.detail.favourite;
+                        tint: VaultUi.detail.favourite ? Theme.warn : Theme.muted;
+                        label: VaultUi.detail.favourite ? "Remove from favourites" : "Add to favourites";
+                        clicked => { VaultUi.toggle-favourite(VaultUi.detail.id); }
+                    }
+                }
+                if !VaultUi.detail.deleted: VerticalLayout { alignment: center; PvButton { text: "Edit"; icon: "edit"; clicked => { VaultUi.edit-entry(VaultUi.detail.id); } } }
+                VerticalLayout {
+                    alignment: center;
+                    PvIconButton {
+                        icon: "more";
+                        label: "More actions";
+                        clicked => { root.menu(VaultUi.detail.id, self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
+                    }
+                }
+            }
+            if VaultUi.detail.deleted: Rectangle {
+                border-radius: Theme.radius;
+                background: Theme.warn-soft;
+                height: 52px;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 10px;
+                    spacing: 10px;
+                    VerticalLayout { alignment: center; Icon { name: "trash"; size: 16px; color: Theme.warn; } }
+                    Text { text: "This entry is in the Recycle bin."; color: Theme.warn; font-size: 13px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; PvButton { text: "Restore"; icon: "restore"; height: 34px; clicked => { VaultUi.restore-entries(); } } }
+                    VerticalLayout { alignment: center; PvButton { text: "Delete forever"; kind: "danger"; height: 34px; clicked => { VaultUi.purge-entries(); } } }
+                }
+            }
+            if VaultUi.detail.username != "": FieldCard {
+                label: "USERNAME";
+                value: VaultUi.detail.username;
+                copy-what: "username";
+            }
+            if VaultUi.detail.has-password: FieldCard {
+                label: "PASSWORD";
+                value: VaultUi.revealed-password != "" ? VaultUi.revealed-password : "••••••••••••";
+                mono: true;
+                copy-what: "password";
+                value-size: 15px;
+                VerticalLayout {
+                    alignment: center;
+                    PvIconButton {
+                        icon: VaultUi.revealed-password != "" ? "eye-off" : "eye";
+                        label: VaultUi.revealed-password != "" ? "Hide password" : "Show password";
+                        size: 30px;
+                        icon-size: 15px;
+                        clicked => { VaultUi.toggle-reveal(); }
+                    }
+                }
+            }
+            if VaultUi.detail.has-password: HorizontalLayout {
+                spacing: 10px;
+                padding-left: 2px;
+                StrengthBar { rating: VaultUi.detail.strength; width: 90px; y: 4px; }
+                Text { text: VaultUi.detail.strength-text; font-size: 12px; color: Theme.muted; vertical-alignment: center; }
+            }
+            if VaultUi.detail.has-totp: FieldCard {
+                label: "ONE-TIME CODE";
+                value: VaultUi.totp-code;
+                mono: true;
+                value-size: 24px;
+                value-color: VaultUi.totp-seconds <= 5 ? Theme.warn : Theme.accent-text;
+                copy-what: "totp";
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: VaultUi.totp-seconds + " s"; font-size: 12px; font-weight: 600; color: VaultUi.totp-seconds <= 5 ? Theme.warn : Theme.muted; horizontal-alignment: right; }
+                    Rectangle {
+                        width: 56px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: Theme.line;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * VaultUi.totp-seconds / max(VaultUi.totp-period, 1);
+                            border-radius: 2px;
+                            background: VaultUi.totp-seconds <= 5 ? Theme.warn : Theme.accent;
+                        }
+                    }
+                }
+            }
+            if VaultUi.detail.url != "": FieldCard {
+                label: "WEBSITE";
+                value: VaultUi.detail.url;
+                value-color: Theme.info;
+                copy-what: "url";
+            }
+            if VaultUi.detail.expires != "": FieldCard {
+                label: "EXPIRES";
+                value: VaultUi.detail.expires;
+                value-color: VaultUi.detail.expiry-level == 2 ? Theme.danger : VaultUi.detail.expiry-level == 1 ? Theme.warn : Theme.text;
+            }
+            if VaultUi.detail.notes != "": FieldCard {
+                label: "NOTES";
+                value: VaultUi.detail.notes;
+                value-size: 13px;
+                multiline: true;
+                copy-what: "notes";
+            }
+            for field in VaultUi.detail.custom: FieldCard {
+                label: field.name.to-uppercase();
+                value: field.protected ? "••••••••" : field.value;
+                mono: field.protected;
+                copy-what: "custom:" + field.name;
+            }
+            if VaultUi.detail.tags.length > 0: HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for tag in VaultUi.detail.tags: PvBadge { text: tag; ink: Theme.muted; fill: Theme.line; height: 24px; }
+            }
+            Text { text: VaultUi.detail.meta; font-size: 11px; color: Theme.muted; wrap: word-wrap; }
+        }
+    }
+}

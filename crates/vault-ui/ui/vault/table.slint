@@ -1,0 +1,258 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { PvButton, PvIconButton } from "../components/button.slint";
+import { PvBadge, PvCheck, Monogram, HRule } from "../components/controls.slint";
+import { VaultUi, EntryRow } from "../state.slint";
+
+// The table is wide, so columns that matter least are dropped first when the window is narrow.
+global Layout {
+    in property <length> table-width;
+    out property <bool> show-address: table-width >= 880px;
+    out property <bool> show-group: table-width >= 760px;
+    out property <bool> show-modified: table-width >= 1000px;
+}
+
+/// A column title that sorts the table when clicked.
+component HeaderCell inherits Rectangle {
+    in property <string> text;
+    in property <string> key;
+    private property <bool> sorted: VaultUi.sort-key == root.key;
+    background: ta.has-hover && root.key != "" ? Theme.hover : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 6px;
+        spacing: 4px;
+        Text {
+            text: root.text;
+            font-size: 11px;
+            font-weight: 700;
+            color: root.sorted ? Theme.accent-text : Theme.muted;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 0;
+        }
+        if root.sorted: Icon {
+            name: VaultUi.sort-descending ? "arrow-down" : "arrow-up";
+            size: 12px;
+            color: Theme.accent-text;
+            y: (parent.height - self.height) / 2;
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    ta := TouchArea {
+        enabled: root.key != "";
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { VaultUi.sort-by(root.key); }
+    }
+}
+
+/// One cell of a item. Click selects the row; double-click copies this cell's content.
+component Cell inherits Rectangle {
+    in property <EntryRow> item;
+    in property <string> what;
+    in property <string> text;
+    in property <bool> mono: false;
+    in property <color> ink: Theme.text;
+    in property <int> weight: 400;
+    /// Space kept free at the left of the text (for an avatar, for example).
+    in property <length> inset: 10px;
+    callback menu(length, length);
+    private property <bool> flashing: VaultUi.flash == item.id + ":" + root.what;
+    background: root.flashing ? Theme.accent : transparent;
+    animate background { duration: 150ms; }
+    Text {
+        x: root.inset;
+        width: parent.width - root.inset - 6px;
+        text: root.text;
+        font-size: 13px;
+        font-weight: root.weight;
+        font-family: root.mono ? Theme.font-mono : Theme.font-sans;
+        color: root.flashing ? Theme.accent-fg : root.ink;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    @children
+    TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                VaultUi.row-clicked(item.id, event.modifiers.control || event.modifiers.meta, event.modifiers.shift);
+            } else if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                VaultUi.row-clicked(item.id, false, false);
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        double-clicked => { VaultUi.copy(item.id, root.what); }
+    }
+}
+
+component TableRow inherits Rectangle {
+    in property <EntryRow> item;
+    callback menu(length, length);
+    height: 42px;
+    background: item.selected ? Theme.accent-soft : transparent;
+    HorizontalLayout {
+        Rectangle {
+            width: 44px;
+            PvCheck {
+                checked: item.selected;
+                label: "Select " + item.title;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                toggled => { VaultUi.toggle-checked(item.id); }
+            }
+        }
+        Cell {
+            item: item;
+            what: "title";
+            text: item.title == "" ? "(untitled)" : item.title;
+            weight: 600;
+            inset: 48px;
+            horizontal-stretch: 3;
+            min-width: 200px;
+            menu(x, y) => { root.menu(x, y); }
+            Monogram { letter: item.initial; color-index: item.color; size: 26px; x: 10px; y: (parent.height - self.height) / 2; }
+        }
+        Cell { item: item; what: "username"; text: item.username; horizontal-stretch: 2; min-width: 130px; menu(x, y) => { root.menu(x, y); } }
+        Cell {
+            item: item;
+            what: "password";
+            text: "••••••••••";
+            mono: true;
+            ink: Theme.muted;
+            width: 140px;
+            menu(x, y) => { root.menu(x, y); }
+            if item.strength >= 0: Rectangle {
+                x: parent.width - 20px;
+                y: (parent.height - self.height) / 2;
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.strength-color(item.strength);
+            }
+        }
+        if Layout.show-address: Cell { item: item; what: "url"; text: item.url; ink: Theme.info; horizontal-stretch: 2; min-width: 140px; menu(x, y) => { root.menu(x, y); } }
+        if Layout.show-group: Cell { item: item; what: "group"; text: item.group; ink: Theme.muted; width: 120px; menu(x, y) => { root.menu(x, y); } }
+        Cell {
+            item: item;
+            what: "expires";
+            text: item.expires == "" ? "—" : item.expires;
+            ink: item.expires == "" ? Theme.muted : item.expiry-level == 2 ? Theme.danger : Theme.warn;
+            weight: item.expires == "" ? 400 : 600;
+            width: 90px;
+            menu(x, y) => { root.menu(x, y); }
+        }
+        if Layout.show-modified: Cell { item: item; what: "modified"; text: item.modified; ink: Theme.muted; width: 110px; menu(x, y) => { root.menu(x, y); } }
+        Rectangle {
+            width: 44px;
+            PvIconButton {
+                icon: "more";
+                label: "Row menu";
+                size: 30px;
+                icon-size: 16px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                clicked => {
+                    VaultUi.row-clicked(item.id, false, false);
+                    root.menu(self.absolute-position.x, self.absolute-position.y + self.height);
+                }
+            }
+        }
+    }
+    HRule { y: parent.height - 1px; }
+}
+
+export component TablePane inherits Rectangle {
+    background: Theme.surface;
+    callback menu(string, length, length);
+    // Narrow windows hide some columns.
+    changed width => { Layout.table-width = root.width; }
+    init => { Layout.table-width = root.width; }
+
+    VerticalLayout {
+        // Title, count, and the bar that appears when several rows are ticked
+        Rectangle {
+            height: 56px;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Text { text: VaultUi.list-title; font-size: 15px; font-weight: 700; color: Theme.text; overflow: elide; }
+                    Text { text: VaultUi.count-text; font-size: 11px; color: Theme.muted; overflow: elide; }
+                }
+                if VaultUi.selected-count > 1: Rectangle {
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: VaultUi.selected-count + " selected"; font-size: 12px; font-weight: 600; color: Theme.accent-text; vertical-alignment: center; }
+                            if !VaultUi.in-bin: PvButton { text: "Move to…"; icon: "folder"; height: 32px; clicked => { VaultUi.move-selected(); } }
+                            if !VaultUi.in-bin: PvButton { text: "Move to Recycle bin"; icon: "trash"; kind: "danger"; height: 32px; clicked => { VaultUi.delete-entries(); } }
+                            if VaultUi.in-bin: PvButton { text: "Restore"; icon: "restore"; height: 32px; clicked => { VaultUi.restore-entries(); } }
+                            if VaultUi.in-bin: PvButton { text: "Delete forever"; kind: "danger"; height: 32px; clicked => { VaultUi.purge-entries(); } }
+                            PvButton { text: "Clear"; kind: "ghost"; height: 32px; clicked => { VaultUi.clear-selection(); } }
+                        }
+                    }
+                }
+            }
+            HRule { y: parent.height - 1px; }
+        }
+        // Column titles
+        Rectangle {
+            height: 36px;
+            background: Theme.raised;
+            HorizontalLayout {
+                Rectangle { width: 44px; }
+                HeaderCell { text: "Title"; key: "title"; horizontal-stretch: 3; min-width: 200px; }
+                HeaderCell { text: "Username"; key: "username"; horizontal-stretch: 2; min-width: 130px; }
+                HeaderCell { text: "Password"; key: ""; width: 140px; }
+                if Layout.show-address: HeaderCell { text: "Address"; key: "url"; horizontal-stretch: 2; min-width: 140px; }
+                if Layout.show-group: HeaderCell { text: "Group"; key: "group"; width: 120px; }
+                HeaderCell { text: "Expires"; key: "expires"; width: 90px; }
+                if Layout.show-modified: HeaderCell { text: "Modified"; key: "modified"; width: 110px; }
+                Rectangle { width: 44px; }
+            }
+            HRule { y: parent.height - 1px; }
+        }
+        if VaultUi.rows.length == 0: VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            padding: 24px;
+            Icon { name: "shield"; size: 30px; color: Theme.muted; x: (parent.width - 48px - self.width) / 2; }
+            Text { text: VaultUi.empty-title; font-size: 14px; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
+            Text { text: VaultUi.empty-hint; font-size: 12px; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
+        }
+        if VaultUi.rows.length > 0: ListView {
+            for row in VaultUi.rows: TableRow {
+                item: row;
+                menu(x, y) => { root.menu(row.id, x, y); }
+            }
+        }
+        // Quick actions for the selected entry
+        if VaultUi.has-detail && VaultUi.selected-count == 1 && !VaultUi.detail.deleted: Rectangle {
+            height: 56px;
+            background: Theme.raised;
+            HRule { y: 0; }
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 12px;
+                VerticalLayout { alignment: center; Monogram { letter: VaultUi.detail.initial; color-index: VaultUi.detail.color; size: 30px; } }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text { text: VaultUi.detail.title; font-size: 13px; font-weight: 600; color: Theme.text; overflow: elide; }
+                    Text { text: VaultUi.detail.username; font-size: 11px; color: Theme.muted; overflow: elide; }
+                }
+                VerticalLayout { alignment: center; PvButton { text: "Copy username"; icon: "user"; height: 34px; clicked => { VaultUi.copy(VaultUi.detail.id, "username"); } } }
+                VerticalLayout { alignment: center; PvButton { text: "Copy password"; icon: "key"; height: 34px; clicked => { VaultUi.copy(VaultUi.detail.id, "password"); } } }
+                if VaultUi.detail.has-totp: VerticalLayout { alignment: center; PvButton { text: "Copy code"; icon: "clock"; height: 34px; clicked => { VaultUi.copy(VaultUi.detail.id, "totp"); } } }
+                VerticalLayout { alignment: center; PvButton { text: "Edit"; icon: "edit"; kind: "primary"; height: 34px; clicked => { VaultUi.edit-entry(VaultUi.detail.id); } } }
+            }
+        }
+    }
+}

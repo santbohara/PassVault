@@ -1,0 +1,27 @@
+// The system-tray icon and its menu. It is a separate top-level component, so its `TrayState` is its own
+// instance; Rust reads and writes it through the tray handle.
+
+export global TrayState {
+    in property <bool> visible: true;
+    in property <bool> can-lock: false;
+    callback open();
+    callback lock();
+    callback generate();
+    callback quit();
+    /// A left click on the icon.
+    callback activated();
+}
+
+export component AppTray inherits SystemTrayIcon {
+    icon: @image-url("../assets/tray-64.png");
+    tooltip: "PassVault";
+    visible: TrayState.visible;
+    clicked => { TrayState.activated(); }
+    Menu {
+        MenuItem { title: "Open PassVault"; activated => { TrayState.open(); } }
+        MenuItem { title: "Lock now"; enabled: TrayState.can-lock; activated => { TrayState.lock(); } }
+        MenuItem { title: "Password generator"; activated => { TrayState.generate(); } }
+        MenuSeparator { }
+        MenuItem { title: "Quit"; activated => { TrayState.quit(); } }
+    }
+}

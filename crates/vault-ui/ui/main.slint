@@ -1,0 +1,68 @@
+import "fonts/Inter-VF.ttf";
+import "fonts/JetBrainsMono-VF.ttf";
+import { Theme } from "theme.slint";
+import { Icon, IconNames } from "icons.slint";
+import { Shell, Gate, Create, VaultUi, Editor, Generator, Prefs, ChangeMaster, Picker, Confirm, Notice, GroupPicker, Screen, ViewMode, RecentVault, NavItem, EntryRow, CustomRow, DetailData, Preset, PickerItem, Choice } from "state.slint";
+import { GateScreen } from "screens/gate.slint";
+import { CreateScreen } from "screens/create.slint";
+import { AppTray, TrayState } from "tray.slint";
+import { VaultScreen } from "screens/vault.slint";
+import { EditorDialog } from "screens/editor.slint";
+import { GeneratorDialog } from "screens/generator.slint";
+import { SettingsDialog, ChangeMasterDialog } from "screens/settings.slint";
+import { PickerDialog, ConfirmDialog, NoticeDialog, GroupPickerDialog } from "screens/picker.slint";
+import { Toast, BusyCurtain, PvModal } from "components/overlay.slint";
+
+export { AppTray, TrayState, Theme, Shell, Gate, Create, VaultUi, Editor, Generator, Prefs, ChangeMaster, Picker, Confirm, Notice, GroupPicker, Screen, ViewMode, RecentVault, NavItem, EntryRow, CustomRow, DetailData, Preset, PickerItem, Choice }
+
+// A sheet of every icon, for visual checks. Not used by the application.
+export component IconSheet inherits Window {
+    width: 760px;
+    height: 330px;
+    background: Theme.bg;
+    default-font-family: Theme.font-sans;
+    in property <int> mode: 0;
+    changed mode => { Theme.mode = root.mode; }
+    GridLayout {
+        padding: 16px;
+        spacing: 10px;
+        for name[i] in IconNames.all: Rectangle {
+            row: floor(i / 8);
+            col: mod(i, 8);
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                Icon { name: name; size: 24px; color: Theme.text; horizontal-stretch: 0; x: (parent.width - 24px) / 2; }
+                Text { text: name; font-size: 9px; color: Theme.muted; horizontal-alignment: center; }
+            }
+        }
+    }
+}
+
+// The application window. (Grows screen by screen.)
+export component AppWindow inherits Window {
+    title: Shell.title;
+    icon: @image-url("../assets/icon-256.png");
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 760px;
+    min-height: 520px;
+    background: Theme.bg;
+    default-font-family: Theme.font-sans;
+    default-font-size: 13px;
+
+    if Shell.screen == Screen.welcome || Shell.screen == Screen.unlock: GateScreen { }
+    if Shell.screen == Screen.create: CreateScreen { }
+    if Shell.screen == Screen.vault: VaultScreen { }
+
+    if Prefs.open: SettingsDialog { width: parent.width; height: parent.height; }
+    if Editor.open: EditorDialog { width: parent.width; height: parent.height; }
+    if ChangeMaster.open: ChangeMasterDialog { width: parent.width; height: parent.height; }
+    if Generator.open: GeneratorDialog { width: parent.width; height: parent.height; }
+    if GroupPicker.open: GroupPickerDialog { width: parent.width; height: parent.height; }
+    if Picker.open: PickerDialog { width: parent.width; height: parent.height; }
+    if Confirm.open: ConfirmDialog { width: parent.width; height: parent.height; }
+    if Notice.open: NoticeDialog { width: parent.width; height: parent.height; }
+    Toast { text: Shell.toast; error: Shell.toast-is-error; width: parent.width; height: parent.height; }
+    BusyCurtain { text: Shell.busy-text; width: parent.width; height: parent.height; }
+}

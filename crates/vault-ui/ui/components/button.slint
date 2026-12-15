@@ -1,0 +1,116 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+
+/// A push button. `kind` is "primary" (filled accent), "secondary" (outlined), "ghost" (no frame) or
+/// "danger" (red text). Reachable with Tab and activated with Space or Enter.
+export component PvButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> kind: "secondary";
+    in property <bool> enabled: true;
+    in property <length> pad: 14px;
+    out property <bool> has-focus: fs.has-focus;
+    horizontal-stretch: 0;
+    callback clicked;
+
+    private property <bool> primary: root.kind == "primary";
+    private property <color> ink: !root.enabled ? Theme.muted
+        : root.primary ? Theme.accent-fg
+        : root.kind == "danger" ? Theme.danger
+        : Theme.text;
+
+    height: 38px;
+    min-width: self.height;
+    border-radius: Theme.radius;
+    border-width: root.kind == "secondary" || fs.has-focus ? 1px : 0px;
+    border-color: fs.has-focus ? Theme.accent : Theme.line;
+    background: !root.enabled ? Theme.raised
+        : root.primary ? (ta.pressed ? Theme.accent.darker(0.15) : ta.has-hover ? Theme.accent.brighter(0.1) : Theme.accent)
+        : (ta.pressed ? Theme.line : ta.has-hover ? Theme.hover : transparent);
+    opacity: root.enabled ? 1 : 0.6;
+    accessible-role: button;
+    accessible-label: root.text;
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        padding-left: root.pad;
+        padding-right: root.pad;
+        if root.icon != "": Icon {
+            name: root.icon;
+            size: 16px;
+            color: root.ink;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: root.ink;
+            font-size: 13px;
+            font-weight: root.primary ? 600 : 500;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+/// A square button that shows only an icon.
+export component PvIconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <length> size: 40px;
+    in property <length> icon-size: 18px;
+    in property <bool> active: false;
+    in property <bool> solid: false;
+    in property <bool> enabled: true;
+    in property <color> tint: Theme.text;
+    callback clicked;
+
+    width: root.size;
+    height: root.size;
+    border-radius: Theme.radius;
+    border-width: fs.has-focus ? 1px : 0px;
+    border-color: Theme.accent;
+    background: root.active ? Theme.accent-soft : ta.pressed ? Theme.line : ta.has-hover ? Theme.hover : transparent;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: root.label;
+
+    Icon {
+        name: root.icon;
+        size: root.icon-size;
+        solid: root.solid;
+        color: root.active ? Theme.accent-text : root.tint;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}

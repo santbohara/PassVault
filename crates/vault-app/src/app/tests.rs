@@ -1,0 +1,1241 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::many_single_char_names,
+    clippy::items_after_statements
+)]
+//! End-to-end tests of the controller: every test builds a real window (drawn in memory), presses the
+//! interface's own callbacks, and checks what the interface shows and what ends up on disk.
+
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use slint::{ComponentHandle, Model as _};
+use vault_core::kdf::KdfParams;
+use vault_core::{Credentials, Fields, Secret};
+use vault_store::{Options, VaultFile};
+use vault_ui::{
+    AppWindow, ChangeMaster, Confirm, Create, Editor, Gate, Generator, GroupPicker, Notice, Picker,
+    Prefs, Screen, Shell, VaultUi, testing::Headless,
+};
+
+use super::{App, Config, install};
+use crate::clipboard::fake::Fake;
+use crate::settings::Paths;
+
+const START: i64 = 1_794_096_000; // 2026-11-08
+const PASSPHRASE: &str = "correct horse battery staple 7491";
+
+struct Env {
+    _headless: Headless,
+    ui: AppWindow,
+    app: Rc<RefCell<App>>,
+    dir: PathBuf,
+    clip: Fake,
+    clock: Rc<Cell<i64>>,
+}
+
+fn scratch(name: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "passvault-app-{name}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn fast() -> KdfParams {
+    KdfParams::new(KdfParams::MIN_MEM_KIB, KdfParams::MIN_ITERATIONS, 1).unwrap()
+}
+
+fn env_in(dir: PathBuf, clock: Rc<Cell<i64>>) -> Env {
+    let headless = Headless::new(1280, 800);
+    let ui = AppWindow::new().unwrap();
+    ui.window().set_size(slint::PhysicalSize::new(1280, 800));
+    ui.show().unwrap();
+    let clip = Fake::new();
+    let c = Rc::clone(&clock);
+    let config = Config {
+        paths: Paths {
+            settings_file: dir.join("config").join("settings.json"),
+            portable: false,
+        },
+        clipboard: Box::new(clip.clone()),
+        clock: Box::new(move || c.get()),
+        kdf: [fast(); 3],
+        inline_jobs: true,
+        start_folder: Some(dir.clone()),
+    };
+    let app = Rc::new_cyclic(|me| RefCell::new(App::new(&ui, config, me.clone())));
+    install(&app, &ui);
+    Env {
+        _headless: headless,
+        ui,
+        app,
+        dir,
+        clip,
+        clock,
+    }
+}
+
+fn env(name: &str) -> Env {
+    env_in(scratch(name), Rc::new(Cell::new(START)))
+}
+
+impl Env {
+    fn screen(&self) -> Screen {
+        self.ui.global::<Shell>().get_screen()
+    }
+    fn vault(&self) -> VaultUi<'_> {
+        self.ui.global::<VaultUi>()
+    }
+    fn rows(&self) -> Vec<vault_ui::EntryRow> {
+        self.vault().get_rows().iter().collect()
+    }
+    fn titles(&self) -> Vec<String> {
+        self.rows().iter().map(|r| r.title.to_string()).collect()
+    }
+    fn tick(&self, seconds: u64, clock_seconds: i64) {
+        self.clock.set(self.clock.get() + clock_seconds);
+        let now = Instant::now() + Duration::from_secs(seconds);
+        self.app.borrow_mut().tick(now);
+    }
+
+    /// Creates a vault called "Personal" with the usual passphrase and leaves it open.
+    fn create_vault(&self) {
+        self.ui.global::<Gate>().invoke_create_new();
+        assert_eq!(self.screen(), Screen::Create);
+        self.ui
+            .global::<Create>()
+            .invoke_submit(PASSPHRASE.into(), PASSPHRASE.into(), "".into());
+        assert_eq!(
+            self.screen(),
+            Screen::Vault,
+            "error: {}",
+            self.ui.global::<Create>().get_error()
+        );
+    }
+
+    fn vault_path(&self) -> PathBuf {
+        self.dir.join("Personal.pvault")
+    }
+
+    /// Adds an entry through the editor, like a user would.
+    fn add(&self, title: &str, user: &str, password: &str) {
+        self.vault().invoke_new_entry();
+        let e = self.ui.global::<Editor>();
+        assert!(e.get_open());
+        e.set_title(title.into());
+        e.invoke_title_edited(title.into());
+        e.set_username(user.into());
+        e.set_password(password.into());
+        e.invoke_save();
+        assert!(!e.get_open(), "editor error: {}", e.get_error());
+    }
+
+    fn lock(&self) {
+        self.vault().invoke_lock();
+        assert_eq!(self.screen(), Screen::Unlock);
+    }
+
+    fn unlock(&self, password: &str) {
+        self.ui.global::<Gate>().invoke_unlock(password.into());
+    }
+
+    fn selected_titles(&self) -> Vec<String> {
+        self.rows()
+            .into_iter()
+            .filter(|r| r.selected)
+            .map(|r| r.title.to_string())
+            .collect()
+    }
+
+    fn click(&self, title: &str, ctrl: bool, shift: bool) {
+        let id = self
+            .rows()
+            .into_iter()
+            .find(|r| r.title == title)
+            .unwrap()
+            .id;
+        self.vault().invoke_row_clicked(id, ctrl, shift);
+    }
+
+    fn id_of(&self, title: &str) -> slint::SharedString {
+        self.rows()
+            .into_iter()
+            .find(|r| r.title == title)
+            .unwrap()
+            .id
+    }
+}
+
+fn read_vault(path: &Path, password: &str) -> vault_core::Session {
+    let (_file, session) =
+        VaultFile::open_session(path, &Credentials::new(password, None), Options::default())
+            .unwrap();
+    session
+}
+
+// ---- starting and creating ---------------------------------------------------------------------------------
+
+#[test]
+fn first_run_shows_the_welcome_screen_and_creates_a_vault() {
+    let e = env("create");
+    assert_eq!(e.screen(), Screen::Welcome);
+    e.create_vault();
+    assert_eq!(e.vault().get_name(), "Personal");
+    assert_eq!(e.vault().get_file_label(), "Personal.pvault");
+    assert!(e.vault_path().is_file());
+    assert_eq!(e.rows().len(), 0);
+    assert_eq!(e.vault().get_empty_title(), "No entries yet");
+    // It is remembered for next time.
+    e.lock();
+    assert_eq!(e.ui.global::<Gate>().get_vault_name(), "Personal");
+    assert_eq!(e.ui.global::<Gate>().get_recents().row_count(), 1);
+}
+
+#[test]
+fn create_form_checks_its_input() {
+    let e = env("create-checks");
+    let c = e.ui.global::<Create>();
+    e.ui.global::<Gate>().invoke_create_new();
+    c.invoke_submit("".into(), "".into(), "".into());
+    assert!(c.get_error().contains("master password"));
+    c.invoke_submit(
+        "one passphrase of words".into(),
+        "another one entirely".into(),
+        "".into(),
+    );
+    assert!(c.get_error().contains("different"));
+    c.set_name("   ".into());
+    c.invoke_submit(PASSPHRASE.into(), PASSPHRASE.into(), "".into());
+    assert!(c.get_error().contains("name"));
+    assert_eq!(e.screen(), Screen::Create);
+    assert!(!e.vault_path().exists());
+}
+
+#[test]
+fn a_weak_master_password_needs_confirmation() {
+    let e = env("weak");
+    e.ui.global::<Gate>().invoke_create_new();
+    let c = e.ui.global::<Create>();
+    c.invoke_password_edited("password".into());
+    assert_eq!(c.get_rating(), 0);
+    assert_eq!(c.get_rating_text(), "Very weak");
+    c.invoke_submit("password".into(), "password".into(), "".into());
+    assert!(e.ui.global::<Confirm>().get_open(), "should ask first");
+    assert_eq!(e.screen(), Screen::Create);
+    // Declining keeps the form
+    e.ui.global::<Confirm>().invoke_cancelled();
+    assert!(!e.ui.global::<Confirm>().get_open());
+    assert!(!e.vault_path().exists());
+    // Accepting goes ahead
+    c.invoke_submit("password".into(), "password".into(), "".into());
+    e.ui.global::<Confirm>().invoke_accepted();
+    assert_eq!(e.screen(), Screen::Vault);
+    assert!(e.vault_path().is_file());
+}
+
+#[test]
+fn presets_are_offered_with_sizes() {
+    let e = env("presets");
+    e.ui.global::<Gate>().invoke_create_new();
+    let presets: Vec<_> = e.ui.global::<Create>().get_presets().iter().collect();
+    assert_eq!(presets.len(), 3);
+    assert_eq!(presets[0].name, "Balanced");
+    e.ui.global::<Create>().invoke_choose_preset(2);
+    assert_eq!(e.ui.global::<Create>().get_preset(), 2);
+}
+
+// ---- unlocking --------------------------------------------------------------------------------------------
+
+#[test]
+fn lock_and_unlock_round_trip() {
+    let e = env("unlock");
+    e.create_vault();
+    e.add("Cloud Console", "root", "s3cret-one");
+    e.lock();
+    // Everything that was on screen is gone
+    assert_eq!(e.rows().len(), 0);
+    assert!(!e.vault().get_has_detail());
+    e.unlock("wrong password");
+    assert_eq!(e.screen(), Screen::Unlock);
+    assert!(e.ui.global::<Gate>().get_error().contains("Wrong password"));
+    e.unlock("");
+    assert!(
+        e.ui.global::<Gate>()
+            .get_error()
+            .contains("master password")
+    );
+    e.unlock(PASSPHRASE);
+    assert_eq!(e.screen(), Screen::Vault);
+    assert_eq!(e.titles(), ["Cloud Console"]);
+}
+
+#[test]
+fn a_vault_open_elsewhere_is_reported() {
+    let e = env("locked");
+    e.create_vault();
+    e.lock();
+    let (_held, _s) = VaultFile::open_session(
+        &e.vault_path(),
+        &Credentials::new(PASSPHRASE, None),
+        Options::default(),
+    )
+    .unwrap();
+    e.unlock(PASSPHRASE);
+    assert!(e.ui.global::<Gate>().get_error().contains("already open"));
+    assert_eq!(e.screen(), Screen::Unlock);
+}
+
+#[test]
+fn a_missing_vault_is_forgotten() {
+    let e = env("missing");
+    e.create_vault();
+    e.lock();
+    std::fs::remove_file(e.vault_path()).unwrap();
+    e.unlock(PASSPHRASE);
+    assert!(
+        e.ui.global::<Gate>()
+            .get_error()
+            .contains("no longer there")
+    );
+    let path = e.ui.global::<Gate>().get_vault_path();
+    e.ui.global::<Gate>().invoke_forget_recent(path);
+    assert_eq!(e.screen(), Screen::Welcome);
+}
+
+// ---- the picker -----------------------------------------------------------------------------------------------
+
+#[test]
+fn the_built_in_picker_opens_a_vault_file() {
+    let e = env("picker");
+    e.create_vault();
+    e.lock();
+    // Forget it, then find it again through the picker.
+    let path = e.ui.global::<Gate>().get_vault_path();
+    e.ui.global::<Gate>().invoke_forget_recent(path);
+    assert_eq!(e.screen(), Screen::Welcome);
+    e.ui.global::<Gate>().invoke_open_other();
+    let p = e.ui.global::<Picker>();
+    assert!(p.get_open());
+    let names: Vec<_> = p.get_items().iter().map(|i| i.name.to_string()).collect();
+    assert!(names.contains(&"Personal.pvault".to_owned()), "{names:?}");
+    // Confirming with nothing chosen says so; with a missing name too
+    p.set_file_name("".into());
+    p.invoke_confirm();
+    assert!(!p.get_error().is_empty());
+    p.invoke_choose("Personal.pvault".into());
+    p.invoke_confirm();
+    assert!(!p.get_open());
+    assert_eq!(e.screen(), Screen::Unlock);
+    assert_eq!(e.ui.global::<Gate>().get_vault_name(), "Personal");
+    e.unlock(PASSPHRASE);
+    assert_eq!(e.screen(), Screen::Vault);
+}
+
+#[test]
+fn the_picker_refuses_names_that_escape_the_folder() {
+    let e = env("picker-names");
+    e.ui.global::<Gate>().invoke_open_other();
+    let p = e.ui.global::<Picker>();
+    p.invoke_choose("../etc/passwd".into());
+    p.invoke_confirm();
+    assert!(p.get_open());
+    assert!(p.get_error().contains("file name"));
+    p.invoke_cancel();
+    assert!(!p.get_open());
+}
+
+#[test]
+fn a_generated_key_file_is_required_to_unlock() {
+    let e = env("keyfile");
+    e.ui.global::<Gate>().invoke_create_new();
+    e.ui.global::<Create>().invoke_generate_keyfile();
+    let p = e.ui.global::<Picker>();
+    assert_eq!(p.get_mode(), 1, "saving a new file");
+    p.set_file_name("my.key".into());
+    p.invoke_confirm();
+    let key_path = e.dir.join("my.key");
+    assert_eq!(std::fs::metadata(&key_path).unwrap().len(), 32);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(
+            std::fs::metadata(&key_path).unwrap().permissions().mode() & 0o077,
+            0,
+            "key file must be private"
+        );
+    }
+    assert_eq!(e.ui.global::<Create>().get_keyfile_label(), "my.key");
+    // Key file only, no password
+    e.ui.global::<Create>()
+        .invoke_submit("".into(), "".into(), "".into());
+    assert_eq!(
+        e.screen(),
+        Screen::Vault,
+        "{}",
+        e.ui.global::<Create>().get_error()
+    );
+    e.lock();
+    e.unlock("");
+    assert_eq!(e.screen(), Screen::Unlock, "the key file is needed");
+    e.ui.global::<Gate>().invoke_choose_keyfile();
+    e.ui.global::<Picker>().invoke_choose("my.key".into());
+    e.ui.global::<Picker>().invoke_confirm();
+    assert_eq!(e.ui.global::<Gate>().get_keyfile_label(), "my.key");
+    e.unlock("");
+    assert_eq!(e.screen(), Screen::Vault);
+}
+
+// ---- entries ---------------------------------------------------------------------------------------------------
+
+#[test]
+fn adding_and_editing_entries_is_saved_to_disk() {
+    let e = env("entries");
+    e.create_vault();
+    e.add("Cloud Console", "root", "s3cret-one");
+    e.add("Home Router", "admin", "admin");
+    assert_eq!(e.titles(), ["Cloud Console", "Home Router"]);
+    assert_eq!(e.vault().get_status(), "Saved locally");
+    // The saved file already has both (read it after locking, which releases the file)
+    e.lock();
+    let session = read_vault(&e.vault_path(), PASSPHRASE);
+    assert_eq!(session.vault().entries().len(), 2);
+    drop(session);
+    e.unlock(PASSPHRASE);
+    // Edit the router
+    let id = e.id_of("Home Router");
+    e.vault().invoke_edit_entry(id);
+    let ed = e.ui.global::<Editor>();
+    assert!(ed.get_open() && !ed.get_is_new());
+    assert_eq!(ed.get_title(), "Home Router");
+    assert_eq!(ed.get_password(), "admin");
+    assert_eq!(ed.get_rating(), 0, "admin is a very weak password");
+    ed.set_username("root".into());
+    ed.set_tags_text("network, Network , home".into());
+    ed.invoke_save();
+    assert!(!ed.get_open());
+    assert_eq!(e.selected_titles(), ["Home Router"]);
+    let detail = e.vault().get_detail();
+    assert_eq!(detail.username, "root");
+    let tags: Vec<_> = detail.tags.iter().map(|t| t.to_string()).collect();
+    assert_eq!(
+        tags,
+        ["network", "home"],
+        "duplicates ignoring case are dropped"
+    );
+}
+
+#[test]
+fn editor_validation_keeps_the_dialog_open_with_a_message() {
+    let e = env("editor-checks");
+    e.create_vault();
+    e.vault().invoke_new_entry();
+    let ed = e.ui.global::<Editor>();
+    ed.invoke_save();
+    assert!(ed.get_open() && ed.get_error().contains("title"));
+    ed.set_title("X".into());
+    ed.set_has_expiry(true);
+    ed.set_expires("tomorrow".into());
+    ed.invoke_save();
+    assert!(ed.get_error().contains("expiry"), "{}", ed.get_error());
+    ed.set_expires("2027-02-30".into());
+    ed.invoke_save();
+    assert!(ed.get_error().contains("expiry"));
+    ed.set_expires("2027-03-01".into());
+    ed.set_totp("not a secret!!".into());
+    ed.invoke_save();
+    assert!(ed.get_error().contains("one-time"));
+    ed.set_totp("JBSWY3DPEHPK3PXP".into());
+    ed.invoke_save();
+    assert!(!ed.get_open(), "{}", ed.get_error());
+    let d = e.vault().get_detail();
+    assert!(d.has_totp);
+    assert!(d.expires.contains("01 Mar 2027"), "{}", d.expires);
+}
+
+#[test]
+fn custom_fields_are_stored_and_protected_values_stay_out_of_the_interface() {
+    let e = env("custom");
+    e.create_vault();
+    e.vault().invoke_new_entry();
+    let ed = e.ui.global::<Editor>();
+    ed.set_title("Server".into());
+    ed.invoke_add_custom();
+    ed.invoke_custom_edited(0, "Account ID".into(), "1234".into());
+    ed.invoke_add_custom();
+    ed.invoke_custom_edited(1, "Recovery code".into(), "ABCD-EFGH".into());
+    ed.invoke_custom_protected(1, true);
+    ed.invoke_add_custom();
+    ed.invoke_remove_custom(2);
+    ed.invoke_save();
+    assert!(!ed.get_open(), "{}", ed.get_error());
+    let custom: Vec<_> = e.vault().get_detail().custom.iter().collect();
+    assert_eq!(custom.len(), 2);
+    assert_eq!(custom[0].value, "1234");
+    assert!(custom[1].protected);
+    assert_eq!(
+        custom[1].value, "",
+        "protected values are never put into the interface"
+    );
+    // ...but can be copied by name
+    let id = e.vault().get_detail().id;
+    e.vault().invoke_copy(id, "custom:Recovery code".into());
+    assert_eq!(e.clip.now().as_deref(), Some("ABCD-EFGH"));
+    assert_eq!(*e.clip.hidden.borrow(), vec![true]);
+}
+
+#[test]
+fn searching_filters_and_ranks() {
+    let e = env("search");
+    e.create_vault();
+    e.add("Personal Email", "alex@example.com", "pw1");
+    e.add("Cloud Console", "root", "pw2");
+    e.add("Email Backup", "alex", "pw3");
+    e.vault().invoke_query_edited("email".into());
+    assert_eq!(
+        e.titles(),
+        ["Email Backup", "Personal Email"],
+        "a match at the start of the title ranks first"
+    );
+    assert!(e.vault().get_count_text().contains("2 matches"));
+    e.vault().invoke_query_edited("zzz".into());
+    assert_eq!(e.rows().len(), 0);
+    assert_eq!(e.vault().get_empty_title(), "Nothing matches");
+    e.vault().invoke_query_edited("".into());
+    assert_eq!(e.rows().len(), 3);
+}
+
+#[test]
+fn sorting_by_clicking_columns() {
+    let e = env("sort");
+    e.create_vault();
+    e.add("b", "zed", "x1");
+    e.add("a", "yan", "x2");
+    e.add("c", "xia", "x3");
+    assert_eq!(e.titles(), ["a", "b", "c"]);
+    e.vault().invoke_sort_by("username".into());
+    assert_eq!(e.titles(), ["c", "a", "b"]);
+    assert_eq!(e.vault().get_sort_key(), "username");
+    e.vault().invoke_sort_by("username".into());
+    assert_eq!(e.titles(), ["b", "a", "c"]);
+    assert!(e.vault().get_sort_descending());
+    e.vault().invoke_sort_by("nonsense".into());
+    assert_eq!(e.titles(), ["b", "a", "c"], "unknown columns are ignored");
+}
+
+#[test]
+fn selection_with_click_ctrl_shift_and_arrows() {
+    let e = env("selection");
+    e.create_vault();
+    for t in ["a", "b", "c", "d"] {
+        e.add(t, "u", "pw-x");
+    }
+    e.vault().invoke_clear_selection();
+    e.click("b", false, false);
+    assert_eq!(e.selected_titles(), ["b"]);
+    assert!(e.vault().get_has_detail());
+    e.click("d", true, false);
+    assert_eq!(e.selected_titles(), ["b", "d"]);
+    assert!(!e.vault().get_has_detail(), "no single entry to show");
+    assert_eq!(e.vault().get_selected_count(), 2);
+    e.click("a", false, false);
+    e.click("c", false, true);
+    assert_eq!(e.selected_titles(), ["a", "b", "c"]);
+    e.vault().invoke_clear_selection();
+    e.vault().invoke_move_selection(1);
+    assert_eq!(e.selected_titles(), ["a"]);
+    e.vault().invoke_move_selection(1);
+    e.vault().invoke_move_selection(1);
+    assert_eq!(e.selected_titles(), ["c"]);
+    let id = e.id_of("d");
+    e.vault().invoke_toggle_checked(id);
+    assert_eq!(e.selected_titles(), ["c", "d"]);
+}
+
+#[test]
+fn groups_move_entries_and_the_sidebar_filters_by_group() {
+    let e = env("groups");
+    e.create_vault();
+    e.add("Console", "root", "pw-1");
+    // New group at the top level
+    e.vault().invoke_add_group();
+    let c = e.ui.global::<Confirm>();
+    assert_eq!(c.get_input_label(), "Group name");
+    c.set_input("Work".into());
+    c.invoke_accepted();
+    assert_eq!(e.vault().get_list_title(), "Work", "the new group is shown");
+    assert_eq!(e.rows().len(), 0);
+    // Move the entry in
+    e.vault().invoke_nav_picked("all".into());
+    e.click("Console", false, false);
+    e.vault().invoke_move_selected();
+    let gp = e.ui.global::<GroupPicker>();
+    assert!(gp.get_open());
+    let groups: Vec<_> = gp
+        .get_groups()
+        .iter()
+        .map(|g| g.label.to_string())
+        .collect();
+    assert_eq!(groups, ["No group", "Work"]);
+    gp.invoke_picked(1);
+    assert!(!gp.get_open());
+    let work = e
+        .vault()
+        .get_nav()
+        .iter()
+        .find(|n| n.label == "Work")
+        .unwrap();
+    assert_eq!(work.count, 1);
+    e.vault().invoke_nav_picked(work.id.clone());
+    assert_eq!(e.titles(), ["Console"]);
+    // An empty group name is refused
+    e.vault().invoke_add_group();
+    c.set_input("  ".into());
+    c.invoke_accepted();
+    assert!(e.ui.global::<Shell>().get_toast_is_error());
+}
+
+#[test]
+fn recycle_bin_restore_and_permanent_delete() {
+    let e = env("bin");
+    e.create_vault();
+    e.add("keep", "u", "pw-1");
+    e.add("drop", "u", "pw-2");
+    e.click("drop", false, false);
+    e.vault().invoke_delete_entries();
+    assert_eq!(e.titles(), ["keep"]);
+    let bin = e.vault().get_nav().iter().find(|n| n.kind == 4).unwrap();
+    assert_eq!(bin.count, 1);
+    e.vault().invoke_nav_picked("bin".into());
+    assert!(e.vault().get_in_bin());
+    assert_eq!(e.titles(), ["drop"]);
+    // Restore
+    e.click("drop", false, false);
+    assert!(e.vault().get_detail().deleted);
+    e.vault().invoke_restore_entries();
+    assert_eq!(e.rows().len(), 0, "restored entries leave the bin");
+    e.vault().invoke_nav_picked("all".into());
+    assert_eq!(e.titles(), ["drop", "keep"]);
+    // Delete again, then erase for good (with confirmation)
+    e.click("drop", false, false);
+    e.vault().invoke_delete_entries();
+    e.vault().invoke_nav_picked("bin".into());
+    e.click("drop", false, false);
+    e.vault().invoke_purge_entries();
+    assert!(e.ui.global::<Confirm>().get_open());
+    e.ui.global::<Confirm>().invoke_cancelled();
+    assert_eq!(e.rows().len(), 1, "cancelling deletes nothing");
+    e.vault().invoke_empty_bin();
+    e.ui.global::<Confirm>().invoke_accepted();
+    assert_eq!(e.rows().len(), 0);
+    e.lock();
+    let s = read_vault(&e.vault_path(), PASSPHRASE);
+    assert_eq!(s.vault().entries().len(), 1);
+}
+
+#[test]
+fn favourites_and_duplicates() {
+    let e = env("fav");
+    e.create_vault();
+    e.add("one", "u", "pw-1");
+    let id = e.id_of("one");
+    e.vault().invoke_toggle_favourite(id.clone());
+    assert!(e.rows()[0].favourite);
+    e.vault().invoke_nav_picked("fav".into());
+    assert_eq!(e.titles(), ["one"]);
+    e.vault().invoke_duplicate_entry(id);
+    e.vault().invoke_nav_picked("all".into());
+    assert_eq!(e.rows().len(), 2);
+}
+
+// ---- clipboard ---------------------------------------------------------------------------------------------------
+
+#[test]
+fn copying_a_password_hides_it_from_history_and_clears_it_later() {
+    let e = env("clip");
+    e.create_vault();
+    e.add("Mail", "alex", "hunter2-hunter2");
+    let id = e.id_of("Mail");
+    e.vault().invoke_row_activated(id.clone());
+    assert_eq!(e.clip.now().as_deref(), Some("hunter2-hunter2"));
+    assert_eq!(*e.clip.hidden.borrow(), vec![true]);
+    assert!(
+        e.ui.global::<Shell>()
+            .get_toast()
+            .contains("cleared in 12 s")
+    );
+    assert_eq!(e.vault().get_flash(), format!("{id}:password"));
+    e.tick(5, 5);
+    assert_eq!(e.clip.now().as_deref(), Some("hunter2-hunter2"), "not yet");
+    e.tick(13, 8);
+    assert_eq!(e.clip.now(), None, "taken back after the delay");
+    assert!(e.ui.global::<Shell>().get_toast().contains("cleared"));
+}
+
+#[test]
+fn something_copied_by_the_user_afterwards_is_not_cleared() {
+    let e = env("clip-other");
+    e.create_vault();
+    e.add("Mail", "alex", "hunter2-hunter2");
+    let id = e.id_of("Mail");
+    e.vault().invoke_copy(id, "password".into());
+    e.clip.other_program_copies("a shopping list");
+    e.tick(20, 20);
+    assert_eq!(e.clip.now().as_deref(), Some("a shopping list"));
+}
+
+#[test]
+fn locking_takes_the_password_back_from_the_clipboard() {
+    let e = env("clip-lock");
+    e.create_vault();
+    e.add("Mail", "alex", "hunter2-hunter2");
+    let id = e.id_of("Mail");
+    e.vault().invoke_copy(id, "password".into());
+    e.lock();
+    assert_eq!(e.clip.now(), None);
+}
+
+#[test]
+fn usernames_and_other_fields_are_copied_without_hiding_or_clearing() {
+    let e = env("clip-plain");
+    e.create_vault();
+    e.add("Mail", "alex@example.com", "pw-pw-pw-1");
+    let id = e.id_of("Mail");
+    e.vault().invoke_copy(id.clone(), "username".into());
+    assert_eq!(e.clip.now().as_deref(), Some("alex@example.com"));
+    assert_eq!(*e.clip.hidden.borrow(), vec![false]);
+    e.vault().invoke_copy(id.clone(), "url".into());
+    assert!(
+        e.ui.global::<Shell>().get_toast().contains("empty"),
+        "{}",
+        e.ui.global::<Shell>().get_toast()
+    );
+    e.tick(60, 60);
+    assert_eq!(e.clip.now().as_deref(), Some("alex@example.com"));
+    // A broken clipboard is reported, not hidden
+    *e.clip.broken.borrow_mut() = true;
+    e.vault().invoke_copy(id, "username".into());
+    assert!(e.ui.global::<Shell>().get_toast_is_error());
+}
+
+#[test]
+fn the_selected_entry_is_used_when_a_shortcut_passes_no_id() {
+    let e = env("clip-shortcut");
+    e.create_vault();
+    e.add("Mail", "alex", "hunter2-hunter2");
+    e.vault().invoke_copy("".into(), "password".into());
+    assert_eq!(e.clip.now().as_deref(), Some("hunter2-hunter2"));
+}
+
+// ---- one-time codes, strength, reveal -----------------------------------------------------------------------------
+
+#[test]
+fn the_selected_entrys_one_time_code_counts_down() {
+    let e = env("totp");
+    e.create_vault();
+    e.vault().invoke_new_entry();
+    let ed = e.ui.global::<Editor>();
+    ed.set_title("Cloud".into());
+    ed.set_totp("JBSWY3DPEHPK3PXP".into());
+    ed.invoke_totp_edited("JBSWY3DPEHPK3PXP".into());
+    assert_eq!(ed.get_totp_preview().len(), 7, "six digits and a space");
+    ed.invoke_save();
+    let code = e.vault().get_totp_code().to_string();
+    assert_eq!(code.len(), 7);
+    let seconds = e.vault().get_totp_seconds();
+    assert!((1..=30).contains(&seconds));
+    // Copy it: the raw digits, hidden
+    let id = e.vault().get_detail().id;
+    e.vault().invoke_copy(id, "totp".into());
+    assert_eq!(e.clip.now().unwrap(), code.replace(' ', ""));
+    assert_eq!(*e.clip.hidden.borrow(), vec![true]);
+    // After 30+ seconds the code changes
+    e.clock.set(e.clock.get() + 31);
+    e.app.borrow_mut().tick(Instant::now());
+    assert_ne!(e.vault().get_totp_code().to_string(), code);
+}
+
+#[test]
+fn password_reveal_toggles_and_resets_on_selection_change() {
+    let e = env("reveal");
+    e.create_vault();
+    e.add("a", "u", "first-pw-123");
+    e.add("b", "u", "second-pw-456");
+    e.click("a", false, false);
+    assert_eq!(e.vault().get_revealed_password(), "");
+    e.vault().invoke_toggle_reveal();
+    assert_eq!(e.vault().get_revealed_password(), "first-pw-123");
+    e.vault().invoke_toggle_reveal();
+    assert_eq!(e.vault().get_revealed_password(), "");
+    e.vault().invoke_toggle_reveal();
+    e.click("b", false, false);
+    assert_eq!(
+        e.vault().get_revealed_password(),
+        "",
+        "a revealed password is hidden again when the selection moves"
+    );
+}
+
+#[test]
+fn row_strength_dots_fill_in_gradually() {
+    let e = env("strength");
+    e.create_vault();
+    e.add("weak", "u", "password");
+    e.add("strong", "u", "Zt4$kN8@wQe1-Vb6yH");
+    e.lock();
+    e.unlock(PASSPHRASE);
+    assert!(
+        e.rows().iter().all(|r| r.strength == -1),
+        "not worked out yet"
+    );
+    e.app.borrow_mut().strength_step(Duration::from_secs(5));
+    let by_title = |t: &str| {
+        e.rows()
+            .into_iter()
+            .find(|r| r.title == t)
+            .unwrap()
+            .strength
+    };
+    assert_eq!(by_title("weak"), 0);
+    assert_eq!(by_title("strong"), 4);
+}
+
+// ---- generator --------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_generator_makes_passwords_and_passphrases_and_explains_bad_settings() {
+    let e = env("generator");
+    e.create_vault();
+    e.vault().invoke_open_generator();
+    let g = e.ui.global::<Generator>();
+    assert!(g.get_open() && !g.get_for_editor());
+    assert_eq!(g.get_result().chars().count(), 20);
+    assert_eq!(g.get_rating(), 4);
+    g.set_length(40);
+    g.invoke_changed();
+    assert_eq!(g.get_result().chars().count(), 40);
+    g.set_lowercase(false);
+    g.set_uppercase(false);
+    g.set_digits(false);
+    g.set_symbols(false);
+    g.invoke_changed();
+    assert_eq!(g.get_result(), "");
+    assert!(g.get_note().contains("Cannot generate"), "{}", g.get_note());
+    g.set_mode(1);
+    g.set_words(6);
+    g.invoke_changed();
+    assert_eq!(g.get_result().split('-').count(), 6);
+    assert_eq!(g.get_note(), "");
+    g.invoke_copy();
+    assert_eq!(e.clip.now().as_deref(), Some(g.get_result().as_str()));
+    g.invoke_close();
+    assert_eq!(
+        g.get_result(),
+        "",
+        "the generated password is not left lying around"
+    );
+}
+
+#[test]
+fn a_generated_password_can_be_used_in_the_editor() {
+    let e = env("generator-editor");
+    e.create_vault();
+    e.vault().invoke_new_entry();
+    let ed = e.ui.global::<Editor>();
+    ed.invoke_generate();
+    let g = e.ui.global::<Generator>();
+    assert!(g.get_open() && g.get_for_editor());
+    let made = g.get_result();
+    g.invoke_use_password();
+    assert!(!g.get_open());
+    assert_eq!(ed.get_password(), made);
+    assert_eq!(ed.get_rating(), 4);
+    assert!(ed.get_open(), "the editor stays open");
+}
+
+// ---- locking ----------------------------------------------------------------------------------------------------
+
+#[test]
+fn idle_locking_uses_the_wall_clock_and_closes_every_dialog() {
+    let e = env("idle");
+    e.create_vault();
+    e.add("Mail", "alex", "hunter2-hunter2");
+    e.vault().invoke_new_entry(); // an editor open with a secret in it
+    e.ui.global::<Editor>()
+        .set_password("typed-but-unsaved".into());
+    e.tick(1, 200);
+    assert_eq!(
+        e.screen(),
+        Screen::Vault,
+        "5 minutes is the default and 200 s have passed"
+    );
+    e.tick(1, 101);
+    assert_eq!(e.screen(), Screen::Unlock);
+    assert!(
+        e.ui.global::<Gate>()
+            .get_error()
+            .contains("without activity")
+    );
+    assert!(!e.ui.global::<Editor>().get_open());
+    assert_eq!(e.ui.global::<Editor>().get_password(), "");
+    assert_eq!(e.rows().len(), 0);
+}
+
+#[test]
+fn activity_postpones_the_idle_lock() {
+    let e = env("idle-activity");
+    e.create_vault();
+    e.tick(1, 250);
+    e.app.borrow().touch_activity();
+    e.tick(1, 250);
+    assert_eq!(e.screen(), Screen::Vault);
+    e.tick(1, 60);
+    assert_eq!(e.screen(), Screen::Unlock);
+}
+
+#[test]
+fn never_locking_is_respected() {
+    let e = env("idle-never");
+    e.create_vault();
+    e.vault().invoke_open_settings();
+    let p = e.ui.global::<Prefs>();
+    p.set_auto_lock_index(5);
+    p.invoke_changed();
+    assert_eq!(e.vault().get_auto_lock_text(), "Auto-lock off");
+    e.tick(1, 100_000);
+    assert_eq!(e.screen(), Screen::Vault);
+}
+
+#[test]
+fn minimising_locks_when_asked() {
+    let e = env("minimise");
+    e.create_vault();
+    e.app.borrow_mut().on_minimized();
+    assert_eq!(e.screen(), Screen::Unlock);
+    e.unlock(PASSPHRASE);
+    e.vault().invoke_open_settings();
+    let p = e.ui.global::<Prefs>();
+    p.set_lock_on_minimize(false);
+    p.invoke_changed();
+    e.app.borrow_mut().on_minimized();
+    assert_eq!(e.screen(), Screen::Vault);
+}
+
+// ---- settings ------------------------------------------------------------------------------------------------------
+
+#[test]
+fn settings_are_applied_and_remembered() {
+    let dir = scratch("settings");
+    {
+        let e = env_in(dir.clone(), Rc::new(Cell::new(START)));
+        e.create_vault();
+        e.vault().invoke_open_settings();
+        let p = e.ui.global::<Prefs>();
+        assert!(p.get_open() && p.get_vault_open());
+        assert_eq!(p.get_auto_lock_options().row_count(), 6);
+        p.set_theme(2);
+        p.set_clipboard_index(3);
+        p.set_tray_icon(false);
+        p.set_close_to_tray(true); // makes no sense without a tray icon
+        p.invoke_changed();
+        assert_eq!(e.ui.global::<vault_ui::Theme>().get_mode(), 2);
+        assert!(
+            !p.get_close_to_tray(),
+            "tray options are switched off with the tray icon"
+        );
+        e.vault().invoke_view_picked(vault_ui::ViewMode::Table);
+        e.lock();
+    }
+    // Slint allows one platform per thread, so the second start-up runs on its own thread.
+    let check = std::thread::spawn(move || {
+        let e = env_in(dir, Rc::new(Cell::new(START)));
+        assert_eq!(e.ui.global::<vault_ui::Theme>().get_mode(), 2);
+        assert_eq!(e.vault().get_view(), vault_ui::ViewMode::Table);
+        assert_eq!(e.app.borrow().settings.clipboard_clear_seconds(), Some(60));
+        assert_eq!(e.screen(), Screen::Unlock, "the last vault is offered");
+    });
+    check.join().unwrap();
+}
+
+#[test]
+fn recycle_bin_retention_is_stored_in_the_vault() {
+    let e = env("retention");
+    e.create_vault();
+    e.vault().invoke_open_settings();
+    let p = e.ui.global::<Prefs>();
+    p.set_bin_days_index(0);
+    p.invoke_changed();
+    e.lock();
+    let s = read_vault(&e.vault_path(), PASSPHRASE);
+    assert_eq!(s.vault().settings().recycle_bin_retention_days, 7);
+}
+
+#[test]
+fn a_damaged_settings_file_falls_back_to_defaults_with_a_message() {
+    let dir = scratch("settings-bad");
+    std::fs::create_dir_all(dir.join("config")).unwrap();
+    std::fs::write(dir.join("config").join("settings.json"), b"{{{ nope").unwrap();
+    let e = env_in(dir, Rc::new(Cell::new(START)));
+    assert!(
+        e.ui.global::<Shell>()
+            .get_toast()
+            .contains("settings file could not be read")
+    );
+    assert_eq!(e.screen(), Screen::Welcome);
+}
+
+// ---- changing the master password -------------------------------------------------------------------------------------
+
+#[test]
+fn changing_the_master_password() {
+    let e = env("master");
+    e.create_vault();
+    e.add("Mail", "alex", "hunter2-hunter2");
+    e.vault().invoke_open_settings();
+    e.ui.global::<Prefs>().invoke_change_master();
+    let m = e.ui.global::<ChangeMaster>();
+    assert!(m.get_open());
+    let new = "a brand new passphrase 5521 lantern";
+    m.invoke_submit("wrong".into(), new.into(), new.into());
+    assert!(m.get_error().contains("not right"), "{}", m.get_error());
+    m.invoke_submit(PASSPHRASE.into(), new.into(), "different".into());
+    assert!(m.get_error().contains("different"));
+    m.invoke_submit(PASSPHRASE.into(), new.into(), new.into());
+    assert!(!m.get_open(), "{}", m.get_error());
+    assert!(e.ui.global::<Shell>().get_toast().contains("changed"));
+    // Still open and usable; saved with the new credentials
+    assert_eq!(e.titles(), ["Mail"]);
+    e.lock();
+    e.unlock(PASSPHRASE);
+    assert_eq!(
+        e.screen(),
+        Screen::Unlock,
+        "the old password no longer works"
+    );
+    e.unlock(new);
+    assert_eq!(e.screen(), Screen::Vault);
+    assert_eq!(e.titles(), ["Mail"]);
+}
+
+// ---- trouble with the file --------------------------------------------------------------------------------------------
+
+#[test]
+fn a_file_changed_by_something_else_asks_before_overwriting() {
+    let e = env("external");
+    e.create_vault();
+    e.add("one", "u", "pw-1");
+    // Another program replaces the file behind our back.
+    let path = e.vault_path();
+    let mut bytes = std::fs::read(&path).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    std::fs::write(&path, bytes).unwrap();
+    e.add("two", "u", "pw-2");
+    let c = e.ui.global::<Confirm>();
+    assert!(c.get_open());
+    assert!(c.get_heading().contains("changed by another program"));
+    assert!(e.vault().get_status().contains("Not saved"));
+    // Choosing to overwrite saves
+    c.invoke_accepted();
+    assert_eq!(e.vault().get_status(), "Saved locally");
+    e.lock();
+    let s = read_vault(&path, PASSPHRASE);
+    assert_eq!(s.vault().entries().len(), 2);
+}
+
+#[test]
+fn discarding_after_an_outside_change_locks_and_leaves_the_file_alone() {
+    let e = env("external-discard");
+    e.create_vault();
+    let path = e.vault_path();
+    let mut bytes = std::fs::read(&path).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    std::fs::write(&path, &bytes).unwrap();
+    e.add("two", "u", "pw-2");
+    e.ui.global::<Confirm>().invoke_alternate();
+    assert_eq!(e.screen(), Screen::Unlock);
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        bytes,
+        "the other program's file is untouched"
+    );
+}
+
+#[test]
+fn a_manual_lock_after_an_outside_change_goes_through_the_overwrite_question() {
+    let e = env("save-external");
+    e.create_vault();
+    e.add("one", "u", "pw-1");
+    let path = e.vault_path();
+    let mut bytes = std::fs::read(&path).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    std::fs::write(&path, bytes).unwrap();
+    e.add("two", "u", "pw-2");
+    e.ui.global::<Confirm>().invoke_cancelled(); // decide later
+    e.vault().invoke_lock();
+    assert_eq!(
+        e.screen(),
+        Screen::Vault,
+        "not locked: the changes would be lost"
+    );
+    assert!(
+        e.ui.global::<Confirm>()
+            .get_heading()
+            .contains("changed by another program")
+    );
+    e.ui.global::<Confirm>().invoke_alternate();
+    assert_eq!(e.screen(), Screen::Unlock);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_save_that_fails_for_another_reason_asks_before_a_manual_lock_discards_changes() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let e = env("save-readonly");
+    e.create_vault();
+    e.add("one", "u", "pw-1");
+    // Take away the right to write in the vault's folder.
+    let dir = e.dir.clone();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let writable = std::fs::File::create(dir.join("probe")).is_ok();
+    if writable {
+        // Running as a user that ignores permissions (root): the failure cannot be provoked here.
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        return;
+    }
+    e.add("two", "u", "pw-2");
+    assert!(e.vault().get_status().contains("Not saved"));
+    assert!(e.ui.global::<Shell>().get_toast_is_error());
+    e.vault().invoke_lock();
+    assert_eq!(e.screen(), Screen::Vault);
+    assert!(e.ui.global::<Confirm>().get_heading().contains("not saved"));
+    // Declining keeps working; once writing is possible again, the next change saves everything.
+    e.ui.global::<Confirm>().invoke_cancelled();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    e.add("three", "u", "pw-3");
+    assert_eq!(e.vault().get_status(), "Saved locally");
+    e.lock();
+    let s = read_vault(&e.vault_path(), PASSPHRASE);
+    assert_eq!(s.vault().entries().len(), 3, "nothing was lost");
+}
+
+// ---- importing from KeePass ------------------------------------------------------------------------------------------------
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("vault-import")
+        .join("tests")
+        .join("fixtures")
+}
+
+#[test]
+fn importing_a_keepass_database_shows_a_report() {
+    let e = env("import");
+    std::fs::copy(fixtures().join("basic-v4.kdbx"), e.dir.join("old.kdbx")).unwrap();
+    e.ui.global::<Gate>().invoke_import_keepass();
+    let c = e.ui.global::<Create>();
+    assert!(c.get_importing());
+    // Without choosing a file
+    c.invoke_submit(
+        PASSPHRASE.into(),
+        PASSPHRASE.into(),
+        "fixture-password".into(),
+    );
+    assert!(c.get_error().contains("KeePass file"));
+    c.invoke_choose_source();
+    let p = e.ui.global::<Picker>();
+    let names: Vec<_> = p.get_items().iter().map(|i| i.name.to_string()).collect();
+    assert_eq!(names, ["old.kdbx"], "only KeePass databases are listed");
+    p.invoke_choose("old.kdbx".into());
+    p.invoke_confirm();
+    assert_eq!(c.get_source_label(), "old.kdbx");
+    // The wrong KeePass password
+    c.invoke_submit(PASSPHRASE.into(), PASSPHRASE.into(), "nope".into());
+    assert_eq!(e.screen(), Screen::Create);
+    assert!(
+        c.get_error().contains("wrong password") || c.get_error().contains("Wrong"),
+        "{}",
+        c.get_error()
+    );
+    assert!(
+        !e.vault_path().exists(),
+        "nothing is created when the import fails"
+    );
+    // The right one
+    c.invoke_submit(
+        PASSPHRASE.into(),
+        PASSPHRASE.into(),
+        "fixture-password".into(),
+    );
+    assert_eq!(e.screen(), Screen::Vault, "{}", c.get_error());
+    assert_eq!(e.vault().get_name(), "Personal");
+    // The database holds 14 entries; 2 of them were already in KeePass's recycle bin.
+    assert_eq!(e.vault().get_total(), 12);
+    let n = e.ui.global::<Notice>();
+    assert!(n.get_open() && n.get_heading() == "Import finished");
+    assert!(n.get_body().contains("12 entries"), "{}", n.get_body());
+    let bin = e.vault().get_nav().iter().find(|n| n.kind == 4).unwrap();
+    assert_eq!(
+        bin.count, 2,
+        "KeePass's deleted entries arrive in the Recycle bin"
+    );
+    n.invoke_closed();
+    assert!(!n.get_open());
+    // It is a normal vault now: saved, protected by the new password
+    e.lock();
+    let s = read_vault(&e.vault_path(), PASSPHRASE);
+    assert_eq!(
+        s.vault()
+            .entries()
+            .iter()
+            .filter(|e| !e.is_deleted())
+            .count(),
+        12
+    );
+}
+
+// ---- the table's cell copy -------------------------------------------------------------------------------------------------
+
+#[test]
+fn table_cells_copy_their_own_content() {
+    let e = env("cells");
+    e.create_vault();
+    e.vault().invoke_new_entry();
+    let ed = e.ui.global::<Editor>();
+    ed.set_title("Router".into());
+    ed.set_username("admin".into());
+    ed.set_url("192.168.1.1".into());
+    ed.set_password("pw-router-1".into());
+    ed.invoke_save();
+    let id = e.id_of("Router");
+    for (cell, expected) in [
+        ("title", "Router"),
+        ("username", "admin"),
+        ("url", "192.168.1.1"),
+        ("password", "pw-router-1"),
+    ] {
+        e.vault().invoke_copy(id.clone(), cell.into());
+        assert_eq!(e.clip.now().as_deref(), Some(expected), "{cell}");
+    }
+    e.vault().invoke_copy(id.clone(), "modified".into());
+    assert_eq!(e.clip.now().as_deref(), Some("2026-11-08"));
+    // Unknown cells copy nothing and change nothing
+    e.clip.other_program_copies("untouched");
+    e.vault().invoke_copy(id, "bogus".into());
+    assert_eq!(e.clip.now().as_deref(), Some("untouched"));
+}
+
+#[allow(dead_code)]
+fn _keep(_: Fields, _: Secret) {}

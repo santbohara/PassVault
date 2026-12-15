@@ -1,0 +1,26 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { VaultUi, ViewMode } from "../state.slint";
+
+component Fact inherits Text {
+    font-size: 11px;
+    color: Theme.muted;
+    vertical-alignment: center;
+}
+
+export component StatusBar inherits Rectangle {
+    height: 28px;
+    background: Theme.surface;
+    Rectangle { y: 0; height: 1px; background: Theme.line; }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 16px;
+        Fact { text: VaultUi.status; }
+        Fact { text: VaultUi.total == 1 ? "1 entry" : VaultUi.total + " entries"; }
+        Rectangle { horizontal-stretch: 1; }
+        Fact { text: VaultUi.auto-lock-text; }
+        if VaultUi.view == ViewMode.table: Fact { text: "Double-click to copy"; }
+        Fact { text: "Offline · nothing leaves this computer"; }
+    }
+}

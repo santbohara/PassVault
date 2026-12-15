@@ -1,0 +1,159 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { PvIconButton } from "button.slint";
+
+/// A dialog: a dimmed backdrop that blocks the window behind it, and a card in the middle. `@children`
+/// are the card's body. Escape (even from inside a text box) or a click outside dismisses it unless
+/// `dismissable` is false. A dialog can handle more keys with `extra-key`.
+export component PvModal inherits Rectangle {
+    in property <string> heading;
+    in property <string> subheading;
+    in property <length> card-width: 520px;
+    /// 0 = as tall as the content needs.
+    in property <length> card-height: 0px;
+    in property <bool> dismissable: true;
+    in property <bool> show-close: true;
+    callback dismissed;
+    callback extra-key(KeyEvent) -> EventResult;
+
+    background: Theme.dark ? #000000B3 : #0F172A66;
+    init => { keys.focus(); }
+
+    TouchArea {
+        clicked => {
+            if root.dismissable {
+                root.dismissed();
+            }
+        }
+    }
+
+    card := Rectangle {
+        width: min(root.card-width, root.width - 32px);
+        height: root.card-height > 0 ? min(root.card-height, root.height - 32px) : min(content.preferred-height, root.height - 32px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        background: Theme.surface;
+        border-radius: Theme.radius-large;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: #00000066;
+        drop-shadow-offset-y: 8px;
+        clip: true;
+
+        // Clicks inside the card must not reach the backdrop.
+        TouchArea { }
+
+        keys := FocusScope {
+            width: parent.width;
+            height: parent.height;
+            key-pressed(event) => {
+                if event.text == Key.Escape && root.dismissable {
+                    root.dismissed();
+                    return accept;
+                }
+                return root.extra-key(event);
+            }
+            content := VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                if root.heading != "": Rectangle {
+                    height: root.subheading != "" ? 68px : 56px;
+                    HorizontalLayout {
+                        padding-left: 24px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text { text: root.heading; font-size: 17px; font-weight: 700; color: Theme.text; overflow: elide; }
+                            if root.subheading != "": Text { text: root.subheading; font-size: 12px; color: Theme.muted; overflow: elide; }
+                        }
+                        if root.show-close && root.dismissable: VerticalLayout {
+                            alignment: center;
+                            PvIconButton { icon: "close"; label: "Close"; size: 34px; icon-size: 16px; clicked => { root.dismissed(); } }
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+                }
+                @children
+            }
+        }
+    }
+}
+
+/// The short message at the bottom of the window. Fill the window with it; it draws only the message, and
+/// lets clicks through everywhere else.
+export component Toast inherits Rectangle {
+    in property <string> text;
+    in property <bool> error: false;
+
+    pill := Rectangle {
+        visible: root.text != "";
+        height: 40px;
+        width: min(root.width - 32px, label.preferred-width + 56px);
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 44px;
+        border-radius: 20px;
+        background: root.error ? Theme.danger : Theme.dark ? #E9EDF2 : #161A20;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: #00000055;
+        drop-shadow-offset-y: 4px;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.text;
+        label := Text {
+            text: root.text;
+            color: root.error ? #FFFFFF : Theme.dark ? #161A20 : #FFFFFF;
+            font-size: 13px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+            x: 28px;
+            width: parent.width - 56px;
+        }
+    }
+}
+
+/// A curtain with a moving bar, shown while something slow runs (key derivation can take seconds).
+export component BusyCurtain inherits Rectangle {
+    in property <string> text;
+    visible: root.text != "";
+    background: Theme.dark ? #000000B3 : #0F172A66;
+    TouchArea { }
+    Rectangle {
+        width: 320px;
+        height: 96px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: Theme.surface;
+        border-radius: Theme.radius-large;
+        border-width: 1px;
+        border-color: Theme.line;
+        VerticalLayout {
+            alignment: center;
+            spacing: 14px;
+            padding-left: 24px;
+            padding-right: 24px;
+            Text { text: root.text; color: Theme.text; font-size: 14px; font-weight: 600; horizontal-alignment: center; }
+            Rectangle {
+                height: 4px;
+                border-radius: 2px;
+                background: Theme.line;
+                clip: true;
+                bar := Rectangle {
+                    width: parent.width * 0.35;
+                    height: parent.height;
+                    border-radius: 2px;
+                    background: Theme.accent;
+                    x: -self.width;
+                    animate x { duration: 1100ms; easing: ease-in-out; iteration-count: -1; }
+                    states [
+                        going when root.visible: { x: parent.width; }
+                    ]
+                }
+            }
+        }
+    }
+}

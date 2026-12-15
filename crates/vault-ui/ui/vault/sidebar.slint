@@ -1,0 +1,78 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { PvButton } from "../components/button.slint";
+import { VaultUi } from "../state.slint";
+
+export component Sidebar inherits Rectangle {
+    background: Theme.bg;
+    width: 236px;
+
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 6px;
+        padding-bottom: 10px;
+        spacing: 2px;
+        ScrollView {
+            VerticalLayout {
+                spacing: 2px;
+                for item in VaultUi.nav: Rectangle {
+                    height: item.kind == 0 ? 36px : 32px;
+                    private property <bool> selected: item.kind != 0 && item.id == VaultUi.nav-id && VaultUi.query == "";
+                    if item.kind == 0: Text {
+                        text: item.label;
+                        x: 10px;
+                        y: 14px;
+                        width: parent.width - 20px;
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: Theme.muted;
+                    }
+                    if item.kind != 0: Rectangle {
+                        border-radius: 8px;
+                        background: selected ? Theme.accent-soft : ta.has-hover ? Theme.hover : transparent;
+                        HorizontalLayout {
+                            padding-left: 10px + item.depth * 18px;
+                            padding-right: 10px;
+                            spacing: 10px;
+                            Icon {
+                                name: item.icon;
+                                size: 15px;
+                                color: selected ? Theme.accent-text : Theme.muted;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            Text {
+                                text: item.label;
+                                font-size: 13px;
+                                font-weight: selected ? 600 : 500;
+                                color: selected ? Theme.accent-text : Theme.text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if item.count >= 0: Text {
+                                text: item.count;
+                                font-size: 11px;
+                                color: selected ? Theme.accent-text : Theme.muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                        ta := TouchArea {
+                            mouse-cursor: MouseCursor.pointer;
+                            clicked => { VaultUi.nav-picked(item.id); }
+                        }
+                    }
+                }
+            }
+        }
+        PvButton {
+            text: "New group";
+            icon: "plus";
+            kind: "ghost";
+            height: 32px;
+            clicked => { VaultUi.add-group(); }
+        }
+    }
+    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
+}

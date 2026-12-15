@@ -1,0 +1,232 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { PvButton, PvIconButton } from "../components/button.slint";
+import { PvField, PvTextArea } from "../components/field.slint";
+import { PvSwitch, StrengthBar, Monogram, HRule } from "../components/controls.slint";
+import { PvSelect } from "../components/select.slint";
+import { PvModal } from "../components/overlay.slint";
+import { Editor } from "../state.slint";
+
+component Label inherits Text {
+    font-size: 12px;
+    font-weight: 600;
+    color: Theme.text;
+}
+
+component Hint inherits Text {
+    font-size: 12px;
+    color: Theme.muted;
+    wrap: word-wrap;
+}
+
+export component EditorDialog inherits PvModal {
+    heading: Editor.heading;
+    subheading: Editor.subheading;
+    card-width: 720px;
+    card-height: 800px;
+    dismissed => { Editor.cancel(); }
+    extra-key(event) => {
+        if (event.modifiers.control || event.modifiers.meta) && event.text == Key.Return {
+            Editor.save();
+            return accept;
+        }
+        return reject;
+    }
+    init => { title-field.focus-field(); }
+
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+
+            // Title and colour
+            HorizontalLayout {
+                spacing: 14px;
+                VerticalLayout { alignment: end; Monogram { letter: Editor.initial; color-index: Editor.color; size: 44px; } }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    Label { text: "Title"; }
+                    title-field := PvField {
+                        text <=> Editor.title;
+                        placeholder: "Cloud Console";
+                        edited(text) => { Editor.title-edited(text); }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 6px;
+                    Label { text: "Colour"; }
+                    HorizontalLayout {
+                        height: 40px;
+                        spacing: 6px;
+                        for colour[i] in Theme.avatar: Rectangle {
+                            width: 26px;
+                            border-radius: 13px;
+                            background: colour;
+                            border-width: i == Editor.color ? 3px : 0px;
+                            border-color: Theme.text;
+                            TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Editor.color = i; } }
+                        }
+                    }
+                }
+            }
+
+            // Username and group
+            HorizontalLayout {
+                spacing: 14px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    Label { text: "Username"; }
+                    PvField { text <=> Editor.username; icon: "user"; placeholder: "name or email address"; }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    Label { text: "Group"; }
+                    PvSelect { choices: Editor.groups; label: Editor.groups[Editor.group].path; picked(i) => { Editor.group = i; } }
+                }
+            }
+
+            // Password
+            VerticalLayout {
+                spacing: 6px;
+                Label { text: "Password"; }
+                PvField {
+                    text <=> Editor.password;
+                    mono: true;
+                    password: !Editor.password-visible;
+                    icon: "key";
+                    edited(text) => { Editor.password-edited(text); }
+                    PvIconButton {
+                        icon: Editor.password-visible ? "eye-off" : "eye";
+                        label: Editor.password-visible ? "Hide password" : "Show password";
+                        size: 30px;
+                        icon-size: 16px;
+                        clicked => { Editor.password-visible = !Editor.password-visible; }
+                    }
+                    PvButton { text: "Generate"; icon: "dice"; kind: "ghost"; height: 30px; clicked => { Editor.generate(); } }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    StrengthBar { rating: Editor.rating; width: 110px; y: 4px; }
+                    Text { text: Editor.rating-text; font-size: 12px; color: Editor.rating >= 0 ? Theme.strength-color(Editor.rating) : Theme.muted; vertical-alignment: center; }
+                }
+            }
+
+            // Website
+            VerticalLayout {
+                spacing: 6px;
+                Label { text: "Website"; }
+                PvField { text <=> Editor.url; icon: "globe"; placeholder: "https://example.com"; }
+            }
+
+            // One-time code
+            VerticalLayout {
+                spacing: 6px;
+                Label { text: "One-time code (TOTP)"; }
+                PvField {
+                    text <=> Editor.totp;
+                    mono: true;
+                    icon: "clock";
+                    placeholder: "Secret key or otpauth:// link";
+                    edited(text) => { Editor.totp-edited(text); }
+                    if Editor.totp-preview != "": Text {
+                        text: Editor.totp-preview;
+                        font-family: Theme.font-mono;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.accent-text;
+                        vertical-alignment: center;
+                    }
+                }
+                Hint { text: "Paste the secret from the service's setup page. Nothing is scanned or uploaded. Leave empty for none."; }
+            }
+
+            // Tags and expiry
+            HorizontalLayout {
+                spacing: 14px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    Label { text: "Tags (separated by commas)"; }
+                    PvField { text <=> Editor.tags-text; icon: "tag"; placeholder: "work, 2fa"; }
+                }
+                VerticalLayout {
+                    width: 250px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Label { text: "Expires"; vertical-alignment: center; }
+                        PvSwitch { checked <=> Editor.has-expiry; label: "Entry expires"; }
+                    }
+                    PvField { text <=> Editor.expires; enabled: Editor.has-expiry; icon: "clock"; placeholder: "YYYY-MM-DD"; }
+                }
+            }
+
+            // Notes
+            VerticalLayout {
+                spacing: 6px;
+                Label { text: "Notes"; }
+                PvTextArea { text <=> Editor.notes; min-height: 110px; placeholder: "Anything worth remembering about this account"; }
+            }
+
+            // Custom fields
+            VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    Label { text: "Custom fields"; vertical-alignment: center; horizontal-stretch: 1; }
+                    PvButton { text: "Add field"; icon: "plus"; kind: "ghost"; height: 30px; clicked => { Editor.add-custom(); } }
+                }
+                for field[i] in Editor.custom: HorizontalLayout {
+                    spacing: 8px;
+                    PvField {
+                        width: 180px;
+                        text: field.name;
+                        placeholder: "Name";
+                        edited(text) => { Editor.custom-edited(i, text, field.value); }
+                    }
+                    PvField {
+                        horizontal-stretch: 1;
+                        text: field.value;
+                        placeholder: "Value";
+                        password: field.protected;
+                        edited(text) => { Editor.custom-edited(i, field.name, text); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 0px;
+                        Text { text: "Hide"; font-size: 10px; color: Theme.muted; horizontal-alignment: center; }
+                        PvSwitch { checked: field.protected; label: "Protected"; toggled(on) => { Editor.custom-protected(i, on); } }
+                    }
+                    VerticalLayout { alignment: center; PvIconButton { icon: "trash"; label: "Remove field"; size: 34px; icon-size: 16px; clicked => { Editor.remove-custom(i); } } }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        height: 64px;
+        background: Theme.raised;
+        HRule { y: 0; }
+        HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 10px;
+            // The message lives in the footer so it is never scrolled out of sight.
+            Text {
+                text: Editor.error != "" ? Editor.error : "Ctrl + Enter to save · Esc to cancel";
+                font-size: 12px;
+                font-weight: Editor.error != "" ? 600 : 400;
+                color: Editor.error != "" ? Theme.danger : Theme.muted;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            VerticalLayout { alignment: center; PvButton { text: "Cancel"; clicked => { Editor.cancel(); } } }
+            VerticalLayout { alignment: center; PvButton { text: "Save entry"; kind: "primary"; pad: 20px; clicked => { Editor.save(); } } }
+        }
+    }
+}

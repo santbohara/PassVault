@@ -1,0 +1,130 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { HRule, VRule } from "../components/controls.slint";
+import { VaultUi, ViewMode, Editor, Generator, Prefs, ChangeMaster, Picker, Confirm, Notice, GroupPicker } from "../state.slint";
+import { VaultHeader } from "../vault/header.slint";
+import { Sidebar } from "../vault/sidebar.slint";
+import { StatusBar } from "../vault/status.slint";
+import { EntryList, DetailPanel } from "../vault/list.slint";
+import { TablePane } from "../vault/table.slint";
+
+/// One line of the right-click menu.
+component MenuLine inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> hint;
+    in property <bool> danger: false;
+    callback chosen;
+    height: 34px;
+    border-radius: 8px;
+    background: ta.has-hover ? Theme.hover : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Icon { name: root.icon; size: 15px; color: root.danger ? Theme.danger : Theme.muted; y: (parent.height - self.height) / 2; }
+        Text { text: root.text; font-size: 13px; color: root.danger ? Theme.danger : Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+        Text { text: root.hint; font-size: 11px; color: Theme.muted; vertical-alignment: center; }
+    }
+    ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.chosen(); } }
+}
+
+export component VaultScreen inherits Rectangle {
+    background: Theme.bg;
+    private property <length> menu-x: 0px;
+    private property <length> menu-y: 0px;
+    private property <string> menu-id;
+    public function focus-keys() { keys.focus(); }
+    init => { keys.focus(); }
+    // Dialogs take the keyboard focus; when the last one closes, the shortcuts must work again.
+    private property <bool> any-dialog: Editor.open || Generator.open || Prefs.open || ChangeMaster.open || Picker.open || Confirm.open || Notice.open || GroupPicker.open;
+    changed any-dialog => { if !self.any-dialog { keys.focus(); } }
+
+    keys := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if event.modifiers.control || event.modifiers.meta {
+                if event.text == "f" { header.focus-search(); return accept; }
+                if event.text == "n" { VaultUi.new-entry(); return accept; }
+                if event.text == "b" { VaultUi.copy(VaultUi.detail.id, "username"); return accept; }
+                if event.text == "c" { VaultUi.copy(VaultUi.detail.id, "password"); return accept; }
+                if event.text == "t" { VaultUi.copy(VaultUi.detail.id, "totp"); return accept; }
+                if event.text == "u" { VaultUi.copy(VaultUi.detail.id, "url"); return accept; }
+                if event.text == "l" { VaultUi.lock(); return accept; }
+                if event.text == "g" { VaultUi.open-generator(); return accept; }
+                if event.text == "," { VaultUi.open-settings(); return accept; }
+                return reject;
+            }
+            if event.text == Key.Return && VaultUi.has-detail { VaultUi.edit-entry(VaultUi.detail.id); return accept; }
+            if event.text == Key.Delete { VaultUi.delete-entries(); return accept; }
+            if event.text == " " { VaultUi.toggle-reveal(); return accept; }
+            if event.text == Key.DownArrow { VaultUi.move-selection(1); return accept; }
+            if event.text == Key.UpArrow { VaultUi.move-selection(-1); return accept; }
+            if event.text == Key.Escape { VaultUi.clear-selection(); return accept; }
+            return reject;
+        }
+
+        VerticalLayout {
+            header := VaultHeader { }
+            HorizontalLayout {
+                Sidebar { }
+                if VaultUi.view == ViewMode.list: HorizontalLayout {
+                    EntryList {
+                        width: clamp((root.width - 236px) * 0.38, 320px, 460px);
+                        menu(id, x, y) => { root.open-menu(id, x, y); }
+                    }
+                    VRule { }
+                    DetailPanel {
+                        horizontal-stretch: 1;
+                        menu(id, x, y) => { root.open-menu(id, x, y); }
+                    }
+                }
+                if VaultUi.view == ViewMode.table: TablePane {
+                    horizontal-stretch: 1;
+                    menu(id, x, y) => { root.open-menu(id, x, y); }
+                }
+            }
+            StatusBar { }
+        }
+    }
+
+    function open-menu(id: string, x: length, y: length) {
+        root.menu-id = id;
+        root.menu-x = min(x, root.width - 250px);
+        root.menu-y = min(y, root.height - 330px);
+        menu.show();
+    }
+
+    menu := PopupWindow {
+        x: root.menu-x;
+        y: root.menu-y;
+        width: 240px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.line;
+            drop-shadow-blur: 20px;
+            drop-shadow-color: #00000055;
+            drop-shadow-offset-y: 6px;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 1px;
+                if !VaultUi.in-bin: MenuLine { text: "Copy username"; icon: "user"; hint: "Ctrl B"; chosen => { VaultUi.copy(root.menu-id, "username"); menu.close(); } }
+                if !VaultUi.in-bin: MenuLine { text: "Copy password"; icon: "key"; hint: "Ctrl C"; chosen => { VaultUi.copy(root.menu-id, "password"); menu.close(); } }
+                if !VaultUi.in-bin && VaultUi.has-detail && VaultUi.detail.has-totp: MenuLine { text: "Copy one-time code"; icon: "clock"; hint: "Ctrl T"; chosen => { VaultUi.copy(root.menu-id, "totp"); menu.close(); } }
+                if !VaultUi.in-bin: MenuLine { text: "Copy address"; icon: "globe"; hint: "Ctrl U"; chosen => { VaultUi.copy(root.menu-id, "url"); menu.close(); } }
+                if !VaultUi.in-bin: HRule { }
+                if !VaultUi.in-bin: MenuLine { text: "Edit entry"; icon: "edit"; hint: "Enter"; chosen => { VaultUi.edit-entry(root.menu-id); menu.close(); } }
+                if !VaultUi.in-bin: MenuLine { text: "Duplicate"; icon: "copy"; chosen => { VaultUi.duplicate-entry(root.menu-id); menu.close(); } }
+                if !VaultUi.in-bin: MenuLine { text: "Move to…"; icon: "folder"; chosen => { VaultUi.move-selected(); menu.close(); } }
+                if !VaultUi.in-bin: HRule { }
+                if !VaultUi.in-bin: MenuLine { text: "Move to Recycle bin"; icon: "trash"; hint: "Del"; danger: true; chosen => { VaultUi.delete-entries(); menu.close(); } }
+                if VaultUi.in-bin: MenuLine { text: "Restore"; icon: "restore"; chosen => { VaultUi.restore-entries(); menu.close(); } }
+                if VaultUi.in-bin: MenuLine { text: "Delete forever"; icon: "trash"; danger: true; chosen => { VaultUi.purge-entries(); menu.close(); } }
+            }
+        }
+    }
+}

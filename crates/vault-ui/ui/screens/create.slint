@@ -1,0 +1,246 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { PvButton, PvIconButton } from "../components/button.slint";
+import { PvField } from "../components/field.slint";
+import { StrengthBar } from "../components/controls.slint";
+import { Create } from "../state.slint";
+
+component Label inherits Text {
+    font-size: 12px;
+    font-weight: 600;
+    color: Theme.text;
+}
+
+component Hint inherits Text {
+    font-size: 12px;
+    color: Theme.muted;
+    wrap: word-wrap;
+}
+
+/// A row that shows a chosen file (or "none") with a button to change it.
+component FileRow inherits Rectangle {
+    in property <string> icon: "file";
+    in property <string> title;
+    in property <string> detail;
+    in property <string> action: "Choose…";
+    in property <bool> removable: false;
+    callback act;
+    callback remove;
+    height: 56px;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.surface;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 8px;
+        spacing: 10px;
+        Icon { name: root.icon; size: 18px; color: Theme.muted; y: (parent.height - self.height) / 2; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+            Text { text: root.title; font-size: 13px; font-weight: 600; color: Theme.text; }
+            Text { text: root.detail; font-size: 11px; color: Theme.muted; overflow: elide; }
+        }
+        if root.removable: VerticalLayout {
+            alignment: center;
+            PvIconButton { icon: "close"; label: "Remove"; size: 30px; icon-size: 14px; clicked => { root.remove(); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            PvButton { text: root.action; kind: "ghost"; height: 32px; clicked => { root.act(); } }
+        }
+    }
+}
+
+export component CreateScreen inherits Rectangle {
+    background: Theme.bg;
+    private property <bool> reveal: false;
+    // The KeePass password lives in a field that only exists while importing, so it is kept here.
+    private property <string> source-password;
+
+    ScrollView {
+        width: parent.width;
+        height: parent.height;
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 28px;
+            padding-bottom: 28px;
+            VerticalLayout {
+                width: min(600px, root.width - 48px);
+                spacing: 18px;
+
+                // Heading
+                VerticalLayout {
+                    spacing: 4px;
+                    Text {
+                        text: Create.importing ? "Import from KeePass" : "Create a new vault";
+                        font-size: 24px;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                    Hint {
+                        text: Create.importing
+                            ? "Your KeePass file is only read, never changed. Choose a new master password for the PassVault copy."
+                            : "Everything is stored in one encrypted file that you choose the location of.";
+                    }
+                }
+
+                if Create.importing: VerticalLayout {
+                    spacing: 10px;
+                    Label { text: "KeePass database"; }
+                    FileRow {
+                        icon: "download";
+                        title: "Database file";
+                        detail: Create.source-label;
+                        action: "Choose…";
+                        act => { Create.choose-source(); }
+                    }
+                    Label { text: "KeePass master password"; }
+                    PvField {
+                        text <=> root.source-password;
+                        password: true;
+                        icon: "lock";
+                        placeholder: "The password you use in KeePass";
+                    }
+                    FileRow {
+                        icon: "key";
+                        title: "KeePass key file";
+                        detail: Create.source-keyfile-label;
+                        action: "Choose…";
+                        act => { Create.choose-source-keyfile(); }
+                    }
+                }
+
+                // Name and location
+                VerticalLayout {
+                    spacing: 6px;
+                    Label { text: "Vault name"; }
+                    name := PvField { text <=> Create.name; placeholder: "Personal"; }
+                }
+                VerticalLayout {
+                    spacing: 6px;
+                    Label { text: "Save to"; }
+                    FileRow {
+                        icon: "folder";
+                        title: "File location";
+                        detail: Create.location;
+                        action: "Browse…";
+                        act => { Create.browse-location(); }
+                    }
+                }
+
+                // Master password
+                VerticalLayout {
+                    spacing: 6px;
+                    Label { text: "New master password"; }
+                    password := PvField {
+                        password: !root.reveal;
+                        icon: "lock";
+                        placeholder: "A long passphrase is best";
+                        edited(text) => { Create.password-edited(text); }
+                        PvIconButton {
+                            icon: root.reveal ? "eye-off" : "eye";
+                            label: root.reveal ? "Hide password" : "Show password";
+                            size: 30px;
+                            icon-size: 16px;
+                            clicked => { root.reveal = !root.reveal; }
+                        }
+                    }
+                    StrengthBar { rating: Create.rating; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: Create.rating-text; font-size: 12px; font-weight: 600; color: Create.rating >= 0 ? Theme.strength-color(Create.rating) : Theme.muted; }
+                        Hint { text: Create.hint; horizontal-stretch: 1; }
+                    }
+                    Label { text: "Confirm master password"; }
+                    confirm := PvField {
+                        password: !root.reveal;
+                        icon: "lock";
+                        placeholder: "Type it again";
+                    }
+                }
+
+                // Encryption strength
+                VerticalLayout {
+                    spacing: 8px;
+                    Label { text: "Encryption strength"; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        for preset[i] in Create.presets: Rectangle {
+                            height: 76px;
+                            border-radius: Theme.radius;
+                            border-width: i == Create.preset ? 2px : 1px;
+                            border-color: i == Create.preset ? Theme.accent : Theme.line;
+                            background: i == Create.preset ? Theme.accent-soft : Theme.surface;
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                Text { text: preset.name; font-size: 13px; font-weight: 700; color: Theme.text; }
+                                Text { text: preset.memory; font-size: 11px; color: Theme.muted; }
+                                Text { text: "Unlock ≈ " + preset.time; font-size: 11px; color: Theme.muted; }
+                            }
+                            TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Create.choose-preset(i); } }
+                        }
+                    }
+                    Hint { text: "Argon2id key derivation, XChaCha20-Poly1305 encryption. You can change this later in Settings."; }
+                }
+
+                // Key file
+                VerticalLayout {
+                    spacing: 8px;
+                    Label { text: "Key file (optional second factor)"; }
+                    FileRow {
+                        icon: "key";
+                        title: "Key file";
+                        detail: Create.keyfile-label;
+                        action: "Choose…";
+                        removable: Create.keyfile-label != "None";
+                        act => { Create.choose-keyfile(); }
+                        remove => { Create.clear-keyfile(); }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        PvButton { text: "Generate a random key file…"; icon: "dice"; kind: "ghost"; height: 32px; clicked => { Create.generate-keyfile(); } }
+                    }
+                }
+
+                // The warning that matters
+                Rectangle {
+                    border-radius: Theme.radius;
+                    background: Theme.warn-soft;
+                    height: warning.preferred-height + 24px;
+                    HorizontalLayout {
+                        padding: 12px;
+                        spacing: 10px;
+                        Icon { name: "alert"; size: 18px; color: Theme.warn; y: 1px; }
+                        warning := Text {
+                            text: "There is no password recovery. If you forget this master password, your data cannot be opened by anyone, including us. Keep a copy of the vault file somewhere safe.";
+                            color: Theme.warn;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                if Create.error != "": Text { text: Create.error; color: Theme.danger; font-size: 13px; font-weight: 500; wrap: word-wrap; }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px;
+                    PvButton { text: "Cancel"; clicked => { Create.cancel(); } }
+                    PvButton {
+                        text: Create.importing ? "Import and create vault" : "Create vault";
+                        kind: "primary";
+                        pad: 20px;
+                        clicked => { Create.submit(password.text, confirm.text, root.source-password); }
+                    }
+                }
+            }
+        }
+    }
+}
