@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=PassVault
+Comment=Offline password manager
+Exec=passvault
+Icon=passvault
+Terminal=false
+Categories=Utility;Security;
+StartupWMClass=passvault

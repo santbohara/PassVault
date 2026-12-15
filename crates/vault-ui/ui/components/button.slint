@@ -51,11 +51,6 @@ export component PvButton inherits Rectangle {
         }
     }
 
-    ta := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: MouseCursor.pointer;
-        clicked => { root.clicked(); }
-    }
     fs := FocusScope {
         enabled: root.enabled;
         key-pressed(event) => {
@@ -65,6 +60,11 @@ export component PvButton inherits Rectangle {
             }
             return reject;
         }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
     }
 }
 
@@ -98,11 +98,6 @@ export component PvIconButton inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
     }
-    ta := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: MouseCursor.pointer;
-        clicked => { root.clicked(); }
-    }
     fs := FocusScope {
         enabled: root.enabled;
         key-pressed(event) => {
@@ -112,5 +107,10 @@ export component PvIconButton inherits Rectangle {
             }
             return reject;
         }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
     }
 }

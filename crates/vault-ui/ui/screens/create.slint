@@ -141,12 +141,14 @@ export component CreateScreen inherits Rectangle {
                         icon: "lock";
                         placeholder: "A long passphrase is best";
                         edited(text) => { Create.password-edited(text); }
-                        PvIconButton {
-                            icon: root.reveal ? "eye-off" : "eye";
-                            label: root.reveal ? "Hide password" : "Show password";
-                            size: 30px;
-                            icon-size: 16px;
-                            clicked => { root.reveal = !root.reveal; }
+                        VerticalLayout { alignment: center;
+                            PvIconButton {
+                                icon: root.reveal ? "eye-off" : "eye";
+                                label: root.reveal ? "Hide password" : "Show password";
+                                size: 30px;
+                                icon-size: 16px;
+                                clicked => { root.reveal = !root.reveal; }
+                            }
                         }
                     }
                     StrengthBar { rating: Create.rating; }

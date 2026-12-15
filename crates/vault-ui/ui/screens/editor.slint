@@ -38,8 +38,8 @@ export component EditorDialog inherits PvModal {
     ScrollView {
         vertical-stretch: 1;
         VerticalLayout {
-            padding: 24px;
-            spacing: 16px;
+            padding: 20px;
+            spacing: 12px;
 
             // Title and colour
             HorizontalLayout {
@@ -100,14 +100,16 @@ export component EditorDialog inherits PvModal {
                     password: !Editor.password-visible;
                     icon: "key";
                     edited(text) => { Editor.password-edited(text); }
-                    PvIconButton {
-                        icon: Editor.password-visible ? "eye-off" : "eye";
-                        label: Editor.password-visible ? "Hide password" : "Show password";
-                        size: 30px;
-                        icon-size: 16px;
-                        clicked => { Editor.password-visible = !Editor.password-visible; }
+                    VerticalLayout { alignment: center;
+                        PvIconButton {
+                            icon: Editor.password-visible ? "eye-off" : "eye";
+                            label: Editor.password-visible ? "Hide password" : "Show password";
+                            size: 30px;
+                            icon-size: 16px;
+                            clicked => { Editor.password-visible = !Editor.password-visible; }
+                        }
                     }
-                    PvButton { text: "Generate"; icon: "dice"; kind: "ghost"; height: 30px; clicked => { Editor.generate(); } }
+                    VerticalLayout { alignment: center; PvButton { text: "Generate"; icon: "dice"; kind: "ghost"; height: 30px; clicked => { Editor.generate(); } } }
                 }
                 HorizontalLayout {
                     spacing: 10px;
@@ -170,7 +172,7 @@ export component EditorDialog inherits PvModal {
             VerticalLayout {
                 spacing: 6px;
                 Label { text: "Notes"; }
-                PvTextArea { text <=> Editor.notes; min-height: 110px; placeholder: "Anything worth remembering about this account"; }
+                PvTextArea { text <=> Editor.notes; min-height: 56px; max-height: 56px; placeholder: "Anything worth remembering about this account"; }
             }
 
             // Custom fields

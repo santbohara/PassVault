@@ -1,6 +1,6 @@
 # Next working session: finishing M2 (v0.1.0)
 
-Where things stand at commit `44771ab` on `main`.
+Where things stand at the latest commit on `main`.
 
 ## Set up on a new PC
 
@@ -25,12 +25,15 @@ Commit identity used so far: the GitHub noreply address.
 
 ## To do, in this order
 
-1. **Open the real window.** On the previous machine the app panicked
-   (`libxkbcommon-x11.so` missing) and the Wayland attempt still reported
-   "Failed to open connection to X server" although Wayland was compiled in
-   (features `backend-winit-wayland` and `-x11` are set in both crates). On a
-   machine with a display: `cargo run -p vault-app`. Check create, unlock, add,
-   copy, lock, table view, and the tray. Fix what breaks.
+1. **Open the real window.** Done on a machine with Wayland and X11 (`cargo run -p vault-app`
+   works; the earlier panic was a missing `libxkbcommon-x11` on the old PC). Hand-testing found
+   and fixed: buttons and switches needed two clicks (a `FocusScope` sat over the `TouchArea`),
+   cramped selection pills, the show/hide and Generate controls not centred in the password field,
+   a tall notes box, and a start-up window that was too big (now 1040x680). Still to check by hand:
+   tray menu actions, table view, and the taskbar icon (see the next item).
+   - **Taskbar icon.** The window now sets app id `passvault` and `packaging/linux/` holds
+     `passvault.desktop` and `passvault.png`. Not yet confirmed to show on KDE Wayland (restart the
+     app; the desktop may cache icons). The release packaging must install both files.
 2. **Binary size.** Release build was 28 MB; the budget is 15 MB. Find out why
    (`cargo bloat`, check the renderer features: femtovg plus software both on,
    fonts, icons) and trim.
@@ -38,7 +41,7 @@ Commit identity used so far: the GitHub noreply address.
    not flagged, then run `cargo deny check` and `cargo audit` with the Slint tree.
    Check the fuzz crate still builds.
 4. **CI and release.** Build the `passvault` GUI binary in the release matrix
-   (ci.yml, release.yml, RELEASING.md). Optional: xvfb run plus a check that no
+   (ci.yml, release.yml, RELEASING.md), and ship the desktop file and icon from `packaging/linux/`. Optional: xvfb run plus a check that no
    internet socket is opened. Do not push a tag without asking.
 5. **Docs.** README, CHANGELOG (M2 under Unreleased), PLAN.md status,
    THREAT_MODEL.md (D-Bus on Linux, secrets typed into the UI stay in memory,

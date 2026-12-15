@@ -15,6 +15,20 @@ use crate::settings::Settings;
 /// # Errors
 /// A message if the window system cannot be started.
 pub fn run() -> Result<(), String> {
+    // Names the window "passvault" so the desktop can match it to `packaging/linux/passvault.desktop` and
+    // show that file's icon in the taskbar.
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .with_winit_window_attributes_hook(|attrs| {
+            use winit::platform::{wayland::WindowAttributesExtWayland, x11::WindowAttributesExtX11};
+            WindowAttributesExtX11::with_name(
+                WindowAttributesExtWayland::with_name(attrs, "passvault", "passvault"),
+                "passvault",
+                "passvault",
+            )
+        })
+        .select()
+        .map_err(|e| format!("cannot start the window system: {e}"))?;
     let ui = AppWindow::new().map_err(|e| format!("cannot open the window: {e}"))?;
     let app = Rc::new_cyclic(|me| RefCell::new(App::new(&ui, Config::system(), me.clone())));
     install(&app, &ui);

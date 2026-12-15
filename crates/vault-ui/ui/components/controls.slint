@@ -28,14 +28,6 @@ export component PvSwitch inherits Rectangle {
         background: root.checked ? Theme.accent-fg : Theme.surface;
         animate x { duration: 120ms; easing: ease-out; }
     }
-    TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: MouseCursor.pointer;
-        clicked => {
-            root.checked = !root.checked;
-            root.toggled(root.checked);
-        }
-    }
     fs := FocusScope {
         enabled: root.enabled;
         key-pressed(event) => {
@@ -45,6 +37,14 @@ export component PvSwitch inherits Rectangle {
                 return accept;
             }
             return reject;
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
         }
     }
 }
@@ -90,17 +90,18 @@ export component PvSegmented inherits Rectangle {
     in-out property <int> current;
     callback selected(int);
 
-    height: 38px;
+    height: 40px;
     border-radius: Theme.radius;
     background: Theme.line;
 
     HorizontalLayout {
-        padding: 3px;
-        spacing: 3px;
+        padding: 4px;
+        spacing: 4px;
         for option[i] in root.options: Rectangle {
             border-radius: 8px;
+            min-width: label.preferred-width + 24px;
             background: i == root.current ? Theme.surface : transparent;
-            Text {
+            label := Text {
                 text: option;
                 color: i == root.current ? Theme.text : Theme.muted;
                 font-size: 13px;

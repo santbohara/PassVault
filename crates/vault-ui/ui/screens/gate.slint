@@ -124,12 +124,14 @@ component Unlock inherits VerticalLayout {
             icon: "lock";
             invalid: Gate.error != "";
             accepted => { Gate.unlock(self.text); }
-            PvIconButton {
-                icon: root.reveal ? "eye-off" : "eye";
-                label: root.reveal ? "Hide password" : "Show password";
-                size: 30px;
-                icon-size: 16px;
-                clicked => { root.reveal = !root.reveal; }
+            VerticalLayout { alignment: center;
+                PvIconButton {
+                    icon: root.reveal ? "eye-off" : "eye";
+                    label: root.reveal ? "Hide password" : "Show password";
+                    size: 30px;
+                    icon-size: 16px;
+                    clicked => { root.reveal = !root.reveal; }
+                }
             }
         }
         if Gate.error != "": Text { text: Gate.error; color: Theme.danger; font-size: 12px; wrap: word-wrap; }
