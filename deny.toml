@@ -10,7 +10,13 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = []
+ignore = [
+    # `chrono` is marked unmaintained (no vulnerability is known). It comes in through `keepass`, the KeePass
+    # file parser behind `vault-import`, and cannot be replaced without writing our own KDBX parser, which
+    # would be far riskier. It only converts timestamps that were already read from a file. Remove this
+    # entry when `keepass` stops using `chrono`; the scheduled audit will keep reporting it until then.
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained but has no known flaw; required by keepass" },
+]
 
 [licenses]
 version = 2

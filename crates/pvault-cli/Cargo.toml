@@ -1,6 +1,6 @@
 [package]
 name = "pvault-cli"
-description = "Headless PassVault helper: self-test, inspect vault headers. Also used by CI smoke tests."
+description = "Headless PassVault command line: create, inspect and import vaults, generate passwords, show one-time codes. Also used by CI smoke tests."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,3 +17,7 @@ workspace = true
 
 [dependencies]
 vault-core = { path = "../vault-core" }
+vault-store = { path = "../vault-store" }
+vault-import = { path = "../vault-import" }
+# Reads a password from the terminal without echoing it.
+rpassword = "7"

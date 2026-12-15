@@ -290,9 +290,16 @@ pub struct Unlocked {
 /// Parse errors, [`Error::Kdf`], or [`Error::Authentication`] for a wrong password / key file or a
 /// modified file.
 pub fn unlock(password: &[u8], keyfile: Option<&KeyFileDigest>, file: &[u8]) -> Result<Unlocked> {
+    unlock_with_composite(&kdf::composite_key(password, keyfile), file)
+}
+
+/// Like [`unlock`], starting from an already computed composite key (see [`kdf::composite_key`]).
+///
+/// # Errors
+/// As for [`unlock`].
+pub fn unlock_with_composite(composite: &[u8; KEY_LEN], file: &[u8]) -> Result<Unlocked> {
     let (header, ciphertext) = parse(file)?;
-    let composite = kdf::composite_key(password, keyfile);
-    let master_key = kdf::derive_master_key(&composite, &header.kdf_salt, &header.kdf)?;
+    let master_key = kdf::derive_master_key(composite, &header.kdf_salt, &header.kdf)?;
     let plaintext = open_parsed(&master_key, &header, &file[..HEADER_LEN], ciphertext)?;
     Ok(Unlocked {
         master_key,

@@ -1,6 +1,6 @@
 [package]
 name = "vault-core"
-description = "PassVault core: file format, key derivation and encryption. No I/O, no UI, no network."
+description = "PassVault core: file format, key derivation, encryption and the vault data model. No I/O, no UI, no network."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,7 +16,12 @@ workspace = true
 argon2 = { version = "0.6", default-features = false, features = ["zeroize"] }
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
 hkdf = "0.13"
+hmac = "0.13"
+sha1 = "0.11"
 sha2 = { version = "0.11", features = ["zeroize"] }
 zeroize = "1.9"
 getrandom = "0.4"
 thiserror = "2"
+serde = { version = "1", default-features = false, features = ["std", "derive"] }
+ciborium = "0.2"
+unicode-normalization = "0.1"

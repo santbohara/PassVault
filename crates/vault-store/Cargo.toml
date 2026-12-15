@@ -1,0 +1,18 @@
+[package]
+name = "vault-store"
+description = "PassVault file storage: atomic saves, single-instance lock, change detection and rolling backups."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+vault-core = { path = "../vault-core" }
+sha2 = "0.11"
+getrandom = "0.4"
+thiserror = "2"

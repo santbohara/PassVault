@@ -63,8 +63,15 @@ jobs:
       - run: echo "$HOME/.tools/bin" >> "$GITHUB_PATH"
       - name: Fuzz each target for 10 minutes
         run: |
-          for target in parse_header open_vault roundtrip; do
-            cargo "+$FUZZ_NIGHTLY" fuzz run "$target" -- -max_total_time=600
+          for target in parse_header open_vault roundtrip payload_decode totp_uri kdbx_convert kdbx_import; do
+            # Targets with seed files start from them; the first directory is where new finds are kept.
+            seeds=""
+            if [ -d "fuzz/seeds/$target" ]; then
+              mkdir -p "fuzz/corpus/$target"
+              seeds="fuzz/corpus/$target fuzz/seeds/$target"
+            fi
+            # Long inputs let the structured targets build something worth converting.
+            cargo "+$FUZZ_NIGHTLY" fuzz run "$target" $seeds -- -max_total_time=600 -max_len=4096 -len_control=0
           done
       - name: Keep any crashing input
         if: failure()

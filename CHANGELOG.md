@@ -7,6 +7,31 @@ tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+Milestone M1: the headless core. Still no graphical application.
+
+### Added
+- Vault model in `vault-core`: nested groups, entries with custom fields, tags, expiry, history,
+  attachments and a recycle bin that restores exactly what was deleted together. The payload is a strict
+  CBOR document, specified in `docs/FORMAT.md` section 5.
+- Password and passphrase generator (EFF large wordlist, uniform rejection sampling, strength estimate).
+- One-time codes (TOTP, RFC 6238) with SHA-1/256/512, checked against the RFC test vectors, and
+  `otpauth://` address parsing.
+- Search over title, user name, address, tags and notes (never passwords), ranked, fast enough to run on
+  every keystroke: 0.8 ms for 10,000 entries.
+- `vault-store`: atomic saves, a single-writer lock, detection of changes made by other programs, and
+  rolling backups.
+- `vault-import`: KeePass 2 import (KDBX 3.1 and 4, AES / ChaCha20, AES-KDF / Argon2d / Argon2id, key
+  files), including history, attachments, the recycle bin and one-time-password fields. Refuses
+  unreasonable key-derivation costs before running them, and verifies the KDBX 3 header checksum that the
+  underlying library does not.
+- `pvault` commands: `gen`, `new`, `verify`, `list`, `show`, `totp`, `add`, `import-kdbx`.
+- Fuzz targets for the payload decoder, one-time-code parsing and the KeePass importer.
+- `THIRD_PARTY_NOTICES.md` (EFF wordlist attribution).
+
+### Decided
+- Typed passwords are normalised with Unicode NFKC before use, so one password works on every platform
+  and keyboard (`docs/FORMAT.md` section 9). Passwords of KeePass files are deliberately not normalised.
+
 ## [0.0.1] - 2026-12-15
 
 First tagged build. Foundations only; there is no graphical application yet.

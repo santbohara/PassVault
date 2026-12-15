@@ -113,6 +113,23 @@ jobs:
             echo "::error::pvault opened a network socket"
             exit 1
           fi
+      - name: Importing, saving and opening a vault opens no internet socket
+        run: |
+          # The real work: parse a KeePass file (third-party code), encrypt and save, then open and read.
+          dir="$(mktemp -d)"
+          fast="--memory-mib 64 --passes 2 --lanes 1"
+          printf 'fixture-password\nmaster-password\n' | strace -f -qq -e trace=network -o trace-import.txt \
+            target/release/pvault import-kdbx crates/vault-import/tests/fixtures/basic-v4.kdbx "$dir/v.pvault" \
+            --password-stdin $fast
+          printf 'master-password\n' | strace -f -qq -e trace=network -o trace-open.txt \
+            target/release/pvault list "$dir/v.pvault" --password-stdin
+          echo "--- network-class system calls observed:"
+          cat trace-import.txt trace-open.txt
+          echo "--- end"
+          if grep -E 'AF_INET|AF_INET6|AF_PACKET' trace-import.txt trace-open.txt; then
+            echo "::error::pvault opened a network socket while working with a vault"
+            exit 1
+          fi
 
   fuzz-smoke:
     name: fuzz smoke test (30 s per target)
@@ -137,8 +154,15 @@ jobs:
       - run: echo "$HOME/.tools/bin" >> "$GITHUB_PATH"
       - name: Fuzz each target briefly
         run: |
-          for target in parse_header open_vault roundtrip; do
-            cargo "+$FUZZ_NIGHTLY" fuzz run "$target" -- -max_total_time=30
+          for target in parse_header open_vault roundtrip payload_decode totp_uri kdbx_convert kdbx_import; do
+            # Targets with seed files start from them; the first directory is where new finds are kept.
+            seeds=""
+            if [ -d "fuzz/seeds/$target" ]; then
+              mkdir -p "fuzz/corpus/$target"
+              seeds="fuzz/corpus/$target fuzz/seeds/$target"
+            fi
+            # Long inputs let the structured targets build something worth converting.
+            cargo "+$FUZZ_NIGHTLY" fuzz run "$target" $seeds -- -max_total_time=30 -max_len=4096 -len_control=0
           done
       - name: Keep any crashing input
         if: failure()

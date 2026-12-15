@@ -1,128 +1,133 @@
-//! `pvault`: a tiny headless helper for PassVault.
+//! `pvault`: the headless PassVault command line.
 //!
-//! * `pvault selftest`: runs a full create / unlock / tamper-detect cycle in memory. It touches no
-//!   files and no network, which is exactly what the CI "no network" test relies on.
-//! * `pvault inspect <file>`: prints the non-secret header of a vault file. It never asks for a
-//!   password and never decrypts anything.
+//! It works on vault files directly, with no window and no network, which makes it useful for scripts,
+//! for importing a KeePass database, and for checking the core before the graphical app exists.
+//!
+//! Passwords are read from a hidden prompt, or from standard input with `--password-stdin`. They are
+//! never accepted as arguments or environment variables, which other users of the machine can see.
 
-use std::{
-    env,
-    fs::File,
-    io::{self, Read, Write},
-    process::ExitCode,
-};
+#![forbid(unsafe_code)]
 
-use vault_core::{
-    Error,
-    format::{self, HEADER_LEN, MAX_PAYLOAD_LEN},
-    kdf::KdfParams,
-};
+mod args;
+mod error;
+mod generate;
+mod import;
+mod input;
+mod misc;
+mod out;
+mod vault_cmds;
+
+use std::{env, process::ExitCode};
+
+use error::{CliError, CliResult};
+use out::{note, say};
 
 const USAGE: &str = "\
 pvault: headless PassVault helper
 
 USAGE:
-    pvault selftest          Run an in-memory encrypt/decrypt self-test
-    pvault inspect <FILE>    Show the (non-secret) header of a vault file
-    pvault --version         Print the version
-    pvault --help            Print this help
+    pvault <command> [options]
+
+COMMANDS:
+    gen [options]                         Generate a random password or passphrase
+    new <file>                            Create an empty vault
+    verify <file>                         Open a vault and check it
+    list <file>                           List entries (never shows passwords)
+    show <file> <entry>                   Show one entry; add --reveal to show secrets
+    totp <file> <entry>                   Print the current one-time code
+    add <file> <title>                    Add an entry
+    import-kdbx <keepass-file> <new-file> Convert a KeePass 2 (.kdbx) database to a new vault
+    inspect <file>                        Show a vault file's non-secret header
+    selftest                              Run an in-memory encrypt/decrypt self-test
+
+COMMON OPTIONS (commands that open a vault):
+    --keyfile <path>       Also require this key file
+    --password-stdin       Read the password from the first line of standard input instead of a prompt
+
+Run `pvault <command> --help` for a command's options.
+Passwords are never taken from arguments or environment variables.
 ";
 
+const GEN_HELP: &str = "\
+pvault gen: generate a random password or passphrase
+
+    pvault gen [--length N] [--no-lower] [--no-upper] [--no-digits] [--no-symbols]
+               [--exclude-ambiguous] [--symbols CHARS] [--count N]
+    pvault gen --passphrase [--words N] [--separator TEXT] [--capitalize] [--number] [--count N]
+
+Defaults: 20 characters from all four classes, or 6 words joined by '-'. The strength estimate is
+printed to standard error so that standard output holds only the result.
+";
+
+const NEW_HELP: &str = "\
+pvault new <file> [--name NAME] [--keyfile PATH] [--password-stdin]
+                  [--memory-mib N] [--passes N] [--lanes N]
+
+Creates a new vault file. It never overwrites an existing file. The key derivation defaults to
+256 MiB, 3 passes, 4 lanes (about a second); lower limits are 64 MiB and 2 passes.
+";
+
+const IMPORT_HELP: &str = "\
+pvault import-kdbx <keepass-file> <new-file> [--kdbx-keyfile PATH] [--no-kdbx-password]
+                   [--keyfile PATH] [--password-stdin] [--memory-mib N] [--passes N] [--lanes N]
+
+Reads a KeePass 2 database (KDBX 3 or 4) and writes a new PassVault vault. The KeePass file is only
+read, never changed. With --password-stdin, line 1 is the KeePass password (skipped with
+--no-kdbx-password) and the next line is the new PassVault password.
+";
+
+fn help_for(command: &str) -> Option<&'static str> {
+    match command {
+        "gen" => Some(GEN_HELP),
+        "new" => Some(NEW_HELP),
+        "import-kdbx" => Some(IMPORT_HELP),
+        "verify" | "list" | "show" | "totp" | "add" | "inspect" | "selftest" => Some(USAGE),
+        _ => None,
+    }
+}
+
 fn main() -> ExitCode {
-    let mut args = env::args().skip(1);
-    let result = match (args.next().as_deref(), args.next(), args.next()) {
-        (Some("selftest"), None, None) => selftest(),
-        (Some("inspect"), Some(path), None) => inspect(&path),
-        (Some("--version" | "-V"), None, None) => {
-            say(&format!("pvault {}\n", env!("CARGO_PKG_VERSION")))
-        }
-        (Some("--help" | "-h"), None, None) => say(USAGE),
-        _ => {
-            let _ = io::stderr().write_all(USAGE.as_bytes());
-            return ExitCode::from(2);
-        }
-    };
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    let result = run(&arguments);
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(msg) => {
-            let _ = writeln!(io::stderr(), "pvault: {msg}");
+        Err(CliError::Failed(message)) => {
+            note(&format!("pvault: {message}\n"));
             ExitCode::FAILURE
+        }
+        Err(CliError::Usage(message)) => {
+            note(&format!("pvault: {message}\nTry `pvault --help`.\n"));
+            ExitCode::from(2)
         }
     }
 }
 
-fn say(text: &str) -> Result<(), String> {
-    io::stdout()
-        .write_all(text.as_bytes())
-        .map_err(|e| e.to_string())
-}
-
-fn selftest() -> Result<(), String> {
-    fn fail(what: &str, e: impl std::fmt::Display) -> String {
-        format!("selftest failed: {what}: {e}")
+fn run(arguments: &[String]) -> CliResult {
+    let Some((command, rest)) = arguments.split_first() else {
+        note(USAGE);
+        return Err(CliError::Usage("no command given".to_owned()));
+    };
+    if matches!(rest, [flag] if flag == "--help" || flag == "-h")
+        && let Some(text) = help_for(command)
+    {
+        return Ok(say(text)?);
     }
-
-    let params = KdfParams::new(KdfParams::MIN_MEM_KIB, KdfParams::MIN_ITERATIONS, 1)
-        .map_err(|e| fail("parameters", e))?;
-    let payload = b"pvault selftest payload";
-
-    let (master, file) = format::create(b"selftest password", None, params, payload)
-        .map_err(|e| fail("create", e))?;
-
-    let unlocked =
-        format::unlock(b"selftest password", None, &file).map_err(|e| fail("unlock", e))?;
-    if unlocked.plaintext[..] != payload[..] {
-        return Err("selftest failed: decrypted payload differs".into());
+    match command.as_str() {
+        "--help" | "-h" | "help" => Ok(say(USAGE)?),
+        "--version" | "-V" => Ok(say(&format!("pvault {}\n", env!("CARGO_PKG_VERSION")))?),
+        "gen" => generate::run(rest),
+        "new" => vault_cmds::new(rest),
+        "verify" => vault_cmds::verify(rest),
+        "list" => vault_cmds::list(rest),
+        "show" => vault_cmds::show(rest),
+        "totp" => vault_cmds::totp(rest),
+        "add" => vault_cmds::add(rest),
+        "import-kdbx" => import::run(rest),
+        "selftest" if rest.is_empty() => Ok(misc::selftest()?),
+        "inspect" => match rest {
+            [path] => Ok(misc::inspect(path)?),
+            _ => Err(CliError::Usage("inspect needs exactly one file".to_owned())),
+        },
+        other => Err(CliError::Usage(format!("unknown command {other:?}"))),
     }
-
-    let resaved = format::seal(
-        &master,
-        &unlocked.header.kdf,
-        &unlocked.header.kdf_salt,
-        payload,
-    )
-    .map_err(|e| fail("re-seal", e))?;
-    if resaved == file {
-        return Err("selftest failed: two saves produced identical bytes (nonce reuse?)".into());
-    }
-
-    if !matches!(
-        format::unlock(b"wrong password", None, &file),
-        Err(Error::Authentication)
-    ) {
-        return Err("selftest failed: a wrong password was not rejected".into());
-    }
-
-    let mut tampered = file;
-    let last = tampered.len() - 1;
-    tampered[last] ^= 1;
-    if format::open(&master, &tampered).is_ok() {
-        return Err("selftest failed: a modified file was accepted".into());
-    }
-
-    say("selftest ok\n")
-}
-
-fn inspect(path: &str) -> Result<(), String> {
-    let limit = HEADER_LEN as u64 + MAX_PAYLOAD_LEN;
-    let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|f| f.take(limit + 1).read_to_end(&mut bytes))
-        .map_err(|e| format!("cannot read {path}: {e}"))?;
-
-    let (header, _ciphertext) = format::parse(&bytes).map_err(|e| format!("{path}: {e}"))?;
-    say(&format!(
-        "format version : {}\n\
-         key derivation : Argon2id v1.3\n\
-         memory         : {} MiB\n\
-         passes         : {}\n\
-         lanes          : {}\n\
-         cipher         : XChaCha20-Poly1305\n\
-         payload        : {} bytes (incl. 16-byte tag)\n",
-        format::FORMAT_VERSION,
-        header.kdf.mem_kib() / 1024,
-        header.kdf.iterations(),
-        header.kdf.lanes(),
-        header.payload_len,
-    ))
 }

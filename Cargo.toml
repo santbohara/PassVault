@@ -28,6 +28,8 @@ dbg_macro = "deny"
 print_stdout = "warn"
 print_stderr = "warn"
 module_name_repetitions = "allow"
+# `assert!(list.is_empty())` reads better than `assert_eq!(list, [] as [T; 0])`.
+assert_is_empty = "allow"
 missing_errors_doc = "allow"
 
 [profile.release]

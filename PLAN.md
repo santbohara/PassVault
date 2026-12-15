@@ -329,8 +329,8 @@ Cutting a release = `cargo release 0.1.0` (bumps version, changelog, tags) → `
 
 | Milestone | Scope | Ships as |
 |---|---|---|
-| **M0 Foundations** | Workspace, CI, `docs/FORMAT.md`, crypto + format with test vectors, fuzz targets | — |
-| **M1 Headless core** | Create/open/save, model, generator, TOTP, search, KDBX import, `pvault-cli` | — |
+| **M0 Foundations** ✅ | Workspace, CI, `docs/FORMAT.md`, crypto + format with test vectors, fuzz targets | — |
+| **M1 Headless core** ✅ | Create/open/save, model, generator, TOTP, search, KDBX import, `pvault-cli` | — |
 | **M2 UI MVP** | Unlock, create-vault, 3-pane main window, entry editor, generator, clipboard hygiene, auto-lock, settings basics, portable mode | **v0.1.0** (first tag → first CI release) |
 | **M3 Polish** | Health report, history, attachments, command palette, CSV import/export, backups, themes/density, tray | v0.5.0 |
 | **M4 Hardening** | Process hardening, screen-capture block, seccomp/Landlock, signing, attestations, a11y, third-party review | **v1.0.0** |
@@ -343,4 +343,4 @@ Cutting a release = `cargo release 0.1.0` (bumps version, changelog, tags) → `
 The early questions are settled (see §2). Still open:
 
 1. **UI feedback:** anything in the dummy UI to add, remove or restyle before we build?
-2. **Next step:** start **M0 Foundations** — Cargo workspace, `LICENSE`, `rust-toolchain.toml`, `deny.toml`, `ci.yml`, `release.yml`, and `docs/FORMAT.md` with test vectors — before any feature code.
+2. **Next step:** start **M2 UI MVP** (Slint): unlock, create-vault, the three-pane main window with the table view, entry editor, generator, clipboard hygiene, auto-lock and the tray. M0 and M1 are complete; M2 ends with the first tag, `v0.1.0`.

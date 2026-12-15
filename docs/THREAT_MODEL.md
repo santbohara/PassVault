@@ -11,7 +11,7 @@ no accounts. This document says what that does and does not protect against, so 
 | **Someone edits the vault file** to corrupt it or downgrade its security | The entire header is authenticated; the KDF has hard minimums that are enforced on open; any modification fails decryption. |
 | **A hostile or corrupt file opened by mistake** | Strict header validation before any expensive work; bounded sizes; fallible allocation; fuzzed parser. Worst case is wasted time and memory (see limits below), never code execution from file contents. |
 | **Network exfiltration by PassVault itself** | The binary contains no networking code. Three independent checks: a dependency denylist (`deny.toml`), a CI syscall test that fails if the program opens an internet socket, and (Linux, later milestone) a seccomp filter. No updater, no telemetry, no favicon fetching. |
-| **Secrets lingering in memory** | Key material and decrypted payloads are wiped on drop; secrets are held as little as possible. (Process hardening such as locked memory and disabled core dumps arrives in `vault-platform`.) |
+| **Secrets lingering in memory** | Key material, passwords and the encoded payload are wiped on drop, and the payload buffer is allocated at its final size so that growing it leaves no stale copies. This is best effort, not a guarantee: the CBOR library and `serde` build intermediate values while decoding, and the KeePass importer's parser holds unprotected fields as ordinary text, so transient copies of some secrets can remain in freed memory until it is reused. Encrypting secrets inside the running process, so that a memory dump of an unlocked vault reveals less, is planned for M4, together with process hardening (locked memory, no core dumps) in `vault-platform`. |
 | **Clipboard sniffing / history** | Copied secrets are cleared after a short timeout and flagged to be excluded from clipboard history and cloud clipboards where the OS supports it. |
 | **Compromised build or dependency** | `Cargo.lock` is committed and builds use `--locked`; dependencies are audited and license-checked in CI; GitHub Actions are pinned to commit SHAs; releases have checksums and build-provenance attestations. |
 | **Shoulder surfing / unattended machine** | Auto-lock on idle, minimise and sleep; secrets masked by default. |
@@ -39,6 +39,15 @@ Be honest about these; no local password manager can fix them.
 - A hostile vault file can ask for up to 4 GiB of memory and 64 passes of Argon2 when you try to open
   it. That is a denial-of-service on *your* machine, not a confidentiality problem. The application
   will show the parameters and ask before running unusually expensive settings (planned for M2).
+- **Importing a KeePass database** (`vault-import`) reads a format written by someone else with a
+  third-party parser. PassVault checks the unencrypted header first and refuses key-derivation settings
+  above 4 GiB of memory, 1 GiB x 256 passes of Argon2 work or 2^29 AES rounds, before any key is
+  derived, and it caps the file at 256 MiB. Two things are outside its control: the `keepass` crate
+  does not cap how far the decrypted database expands, and a very deeply nested one can exhaust the
+  parser's stack. Both need the file to be validly encrypted, so the author must know its password:
+  only import files you trust. A KDBX 3 file whose header was damaged and which carries no header
+  checksum cannot be verified at all (the format has no other protection); the import reports this
+  instead of implying that the passwords were double-checked.
 - `vault-core` does not lock memory pages; a swap file or hibernation image may contain secrets unless
   the OS encrypts them. Full-disk encryption is recommended.
 - The file format is not key-committing (see `docs/FORMAT.md`, section 7); this is not exploitable for a

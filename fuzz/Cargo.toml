@@ -10,6 +10,9 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4.13"
 vault-core = { path = "../crates/vault-core" }
+vault-import = { path = "../crates/vault-import" }
+keepass = { version = "0.18", default-features = false }
+chrono = { version = "0.4", default-features = false }
 
 # Standalone workspace: the main workspace excludes `fuzz/` (it needs nightly).
 [workspace]
@@ -32,6 +35,34 @@ bench = false
 [[bin]]
 name = "roundtrip"
 path = "fuzz_targets/roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "payload_decode"
+path = "fuzz_targets/payload_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "totp_uri"
+path = "fuzz_targets/totp_uri.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kdbx_convert"
+path = "fuzz_targets/kdbx_convert.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kdbx_import"
+path = "fuzz_targets/kdbx_import.rs"
 test = false
 doc = false
 bench = false

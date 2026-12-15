@@ -110,10 +110,113 @@ pair therefore never repeats, even if the random generator misbehaves for one of
 
 ## 5. Payload
 
-The plaintext is opaque to `vault-core`. Milestone M1 defines its content (a CBOR document containing
-groups, entries, custom fields, history and attachments) in a separate section of this document. The
-container described here does not change when the payload model evolves; the payload carries its own
-schema version.
+The plaintext is a single CBOR document (RFC 8949) describing the whole vault. The container in the
+earlier sections does not change when the payload model evolves; the payload carries its own `schema`
+number, currently `1`.
+
+### Encoding rules
+
+* The top level is a map with text keys. Every struct below is a map with the field names shown.
+* Identifiers (`root`, `id`, `group`, `parent`) are 16-byte CBOR byte strings. They are random, and the
+  text form `8-4-4-4-12` (lowercase hexadecimal) is for display only.
+* Times are signed 64-bit integers, in seconds since 1970-01-01 00:00:00 UTC. The core never reads a
+  clock; every time stored is one a caller supplied.
+* Secret text (`password`, custom field values) is a CBOR text string. Secret bytes (`data`, TOTP
+  `secret`) are byte strings.
+* A field whose value is empty (`""`, `[]`, `false`) or absent (`None`) is omitted when writing and
+  defaults to that value when reading. Required fields are marked below.
+* Reading is strict. These are all errors: an unknown field, a wrong type, a duplicate key, bytes after
+  the document, nesting deeper than 16 levels, a `schema` the reader does not know, or any rule below
+  being broken. Writing validates first, so the program never saves what it would refuse to open.
+* The plaintext may not exceed 256 MiB.
+
+### Vault
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `schema` | integer | Required. `1`. |
+| `name` | text | Required. Not empty after trimming, at most 1024 bytes. |
+| `created_at`, `modified_at` | time | Required. |
+| `settings` | Settings | Required. |
+| `root` | id | Required. The id of the one group that has no parent. |
+| `groups` | array of Group | Required. At most 20,000. |
+| `entries` | array of Entry | Required. At most 200,000. |
+
+### Settings
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `recycle_bin_retention_days` | integer | 30 | Deleted items older than this may be purged. |
+| `history_max_versions` | integer | 10 | At most 100. |
+
+### Group
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | id | Required. Unique. |
+| `parent` | id | Absent only for the root. Must name an existing group. |
+| `name` | text | Required. Not empty after trimming, at most 1024 bytes. |
+| `deleted_at` | time | Present when the group is in the recycle bin. |
+
+### Entry
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | id | Required. Unique. |
+| `group` | id | Required. The group it lives in. |
+| `fields` | Fields | Required. |
+| `color` | integer | 0 to 15. A palette index, not an RGB value. |
+| `favourite` | boolean | |
+| `created_at`, `modified_at`, `password_changed_at` | time | Required. |
+| `deleted_at` | time | Present when the entry is in the recycle bin. |
+| `history` | array of Version | Oldest first. At most 100. |
+| `attachments` | array of Attachment | At most 64; names unique. |
+
+### Fields
+
+The user-editable part of an entry. A history version holds one of these.
+
+| Field | Type | Limit |
+| --- | --- | --- |
+| `title` | text | 1024 bytes (may be empty) |
+| `username`, `password`, `url` | text | 64 KiB each |
+| `notes` | text | 1 MiB |
+| `tags` | array of text | At most 64; each 1 to 64 bytes; unique ignoring case |
+| `custom` | array of CustomField | At most 128; names unique |
+| `totp` | Totp | |
+| `expires_at` | time | |
+
+A CustomField has `name` (1 to 1024 bytes), `value` (64 KiB) and `protected` (boolean; hides the value
+in the interface, it does not change how it is stored).
+
+A Totp has `secret` (the raw key bytes, 1 to 1024), `algorithm` (`"sha1"`, `"sha256"` or `"sha512"`;
+default `"sha1"`), `digits` (6 to 8; default 6), `period` (seconds, 1 to 3600; default 30), and the
+display-only text fields `issuer` and `account` (at most 1024 bytes each).
+
+A Version has `at` (time, required) and `fields` (Fields, required). An Attachment has `name` (1 to 1024
+bytes) and `data` (a byte string of at most 10 MiB).
+
+### Integrity rules
+
+Besides the types and limits above, a document is valid only if: group ids are unique; the root exists,
+has no parent and is not deleted; every other group has an existing parent and reaches the root, with
+at most 32 groups on any path (so no loops); entry ids are unique and every entry's group exists; and
+nothing live sits inside something deleted (a live group never has a deleted parent, and a live entry
+is never in a deleted group).
+
+### The recycle bin
+
+Deleting marks items instead of moving them: `deleted_at` is set on the group or entry, and nothing
+else changes, so restoring only clears the mark. Deleting a group stamps the group and everything
+inside it that was still live with the same time. Items that were already deleted keep their own,
+earlier time, so restoring the group brings back exactly what was deleted with it and not what had
+been deleted separately before. Restoring something inside a deleted group also restores the groups
+above it, so that it can be reached.
+
+### Not in the payload
+
+Search indexes, the dirty flag and revision counter are rebuilt or kept in memory only. The payload
+holds nothing that is not user data.
 
 ## 6. Reading a file
 
@@ -152,12 +255,24 @@ python3 -m venv .venv && .venv/bin/pip install pynacl argon2-cffi
 .venv/bin/python tools/gen_vectors.py > crates/vault-core/tests/vectors/v1.txt
 ```
 
-## 9. Open items before the format is frozen at v1.0.0
+## 9. Decisions and open items
 
-1. **Password text normalisation.** The core treats the password as bytes. Before v0.1.0 the
-   application must fix one rule (for example, Unicode NFKC then UTF-8) so that the same typed
-   password unlocks on every platform and keyboard layout. Whatever is chosen becomes part of this
-   specification.
-2. **Key-file formats.** v1 hashes whole files. Whether to accept KeePass XML key files (to ease
-   migration) is decided in M1.
+### Decided in M1
+
+1. **Password text normalisation: Unicode NFKC, then UTF-8.** The typed password is normalised before it
+   goes into the key schedule (section 3), so the same password typed on any platform or keyboard layout
+   unlocks the same vault. NFKC folds look-alike spellings together: a composed "é" and "e" followed by
+   a combining accent, full-width digits from an input method, the "ﬁ" ligature. Nothing else changes:
+   case, spaces and punctuation are kept exactly. This is part of the format; changing it would lock
+   people out. The raw-byte entry point `Credentials::from_raw` exists for tests and does not
+   normalise. Passwords of KeePass databases are not normalised by the importer (see
+   `crates/vault-import`), because KeePass hashes the exact bytes.
+2. **Key files.** A PassVault vault hashes the whole key file (section 3) and understands no key-file
+   format. KeePass key files (XML, 32-byte, 64-hex and arbitrary files) are understood only by the
+   KeePass importer, in order to open the source database.
+
+### Still open before v1.0.0
+
 3. **Payload padding.** Whether to pad the plaintext to hide the exact number of entries.
+4. **Password-reuse and breach checks** are application features, not format matters, and are not planned
+   to touch this document.
