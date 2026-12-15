@@ -1,0 +1,37 @@
+[package]
+name = "vault-core-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+vault-core = { path = "../crates/vault-core" }
+
+# Standalone workspace: the main workspace excludes `fuzz/` (it needs nightly).
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "parse_header"
+path = "fuzz_targets/parse_header.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "open_vault"
+path = "fuzz_targets/open_vault.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "roundtrip"
+path = "fuzz_targets/roundtrip.rs"
+test = false
+doc = false
+bench = false

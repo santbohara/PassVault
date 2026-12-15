@@ -1,0 +1,19 @@
+# Tests may unwrap/expect/panic freely: a failing test *should* fail loudly.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+# Product and algorithm names that are not code identifiers ("..": keep clippy's built-in list too).
+doc-valid-idents = [
+    "PassVault",
+    "KeePass",
+    "KDBX",
+    "XChaCha20",
+    "ChaCha20",
+    "Poly1305",
+    "XChaCha20-Poly1305",
+    "ChaCha20-Poly1305",
+    "SmartScreen",
+    "..",
+]

@@ -1,0 +1,67 @@
+# Releasing PassVault
+
+A release is a **git tag**. Pushing a tag named `vX.Y.Z` (or `vX.Y.Z-rc.N`) starts
+`.github/workflows/release.yml`, which verifies, builds, checksums, attests and publishes everything.
+Nobody uploads files by hand.
+
+## Cutting a release
+
+1. Make sure `main` is green in CI.
+2. Set the new version in the root `Cargo.toml` (`[workspace.package] version`) and run
+   `cargo check` so `Cargo.lock` follows.
+3. Move the items under `## [Unreleased]` in `CHANGELOG.md` to a new `## [X.Y.Z] - YYYY-MM-DD` section.
+   The release notes are taken from that section, and the workflow fails if it is missing.
+4. Commit: `git commit -am "Release vX.Y.Z"`, push to `main`, wait for CI.
+5. Tag and push:
+
+   ```bash
+   git tag -s vX.Y.Z -m "PassVault X.Y.Z"   # or -a if you do not sign tags
+   git push origin vX.Y.Z
+   ```
+
+6. Watch the **Release** workflow. When it finishes, the GitHub Release exists with all files attached.
+
+Tags containing a hyphen (`v0.5.0-rc.1`, `v0.2.0-beta.1`) are published as **pre-releases**.
+
+## What the workflow does
+
+| Stage | What happens | Fails the release if... |
+|---|---|---|
+| **verify** | Checks the tag equals the version in `Cargo.toml`; runs fmt, clippy, tests, `cargo deny`, `cargo audit`; extracts notes from `CHANGELOG.md`. | the tag and version differ, a check fails, or the notes are missing |
+| **build** | `cargo build --release --locked` for Windows x64, Linux x64, Linux arm64 and macOS arm64; packages each (`.zip` on Windows, `.tar.gz` elsewhere); runs `selftest` on the freshly built binary. | a build fails or the smoke test fails |
+| **publish** | Writes `SHA256SUMS`, creates build-provenance attestations, creates the GitHub Release with the files and notes. | any earlier stage failed (nothing is published) |
+
+Only first-party GitHub actions (`actions/*`) are used, each pinned to a commit SHA. The release is
+created with the `gh` CLI that is preinstalled on GitHub's runners; there is no third-party release
+action in the chain.
+
+## Verifying a download
+
+```bash
+# 1. Integrity: the checksum list matches the file you downloaded
+sha256sum --check --ignore-missing SHA256SUMS
+
+# 2. Provenance: the file was built by this repository's release workflow
+gh attestation verify <downloaded-file> --repo santbohara/PassVault
+```
+
+## Unsigned binaries (v0.x)
+
+Releases are **not code-signed** yet (decision D3), so:
+
+- **Windows** SmartScreen shows "Windows protected your PC": choose *More info → Run anyway*.
+- **macOS** Gatekeeper blocks the first launch: right-click the app, choose *Open*, or run
+  `xattr -d com.apple.quarantine <app>`.
+- **Linux** has no equivalent prompt.
+
+The checksum and attestation above are the way to confirm you have the genuine file. Signing and
+notarisation are planned for the v1.0.0 milestone.
+
+## If something goes wrong
+
+- A failed run before **publish** leaves no release: fix the problem on `main`, delete the tag
+  (`git push --delete origin vX.Y.Z && git tag -d vX.Y.Z`), and tag again.
+- Never move or reuse a tag that has a published release. Publish a new patch version instead; people
+  may already have the old files and their checksums.
+- A bad release can be marked as a pre-release or deleted on GitHub, and the next patch version
+  announced in `CHANGELOG.md`.

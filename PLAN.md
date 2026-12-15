@@ -186,7 +186,7 @@ Notes: copying by double-click is mouse-only, so every action also has a keyboar
 ### 4.2 Cryptography (only well-reviewed primitives, RustCrypto crates)
 
 - **KDF:** Argon2id, defaults m = 256 MiB, t = 3, p = 4 (≈ 1 s on a modern laptop); hard floor m ≥ 64 MiB, t ≥ 2 enforced when opening files, so a tampered file can't downgrade it.
-- **Composite key:** `SHA-256(len‖SHA-256(password) ‖ len‖SHA-256(keyfile))` → Argon2id with a random 32-byte salt.
+- **Composite key:** `SHA-256("PVLT/v1/composite" ‖ u64le(len(password)) ‖ password ‖ flag [‖ SHA-256("PVLT/v1/keyfile" ‖ keyfile)])` → Argon2id with a random 32-byte salt. Domain-separated and length-prefixed so a (password, key file) pair is unambiguous; exact definition in `docs/FORMAT.md` §3.
 - **Cipher:** XChaCha20-Poly1305 (192-bit random nonce → no nonce-reuse risk). One cipher, no "algorithm picker" menu.
 - **Per-save keys:** HKDF-SHA256 from the master key with a **fresh random salt + fresh nonce on every save**.
 - **Header authentication:** the whole header (magic, version, KDF params, salts) is AEAD associated data.
@@ -197,9 +197,13 @@ Notes: copying by double-click is mouse-only, so every action also has a keyboar
 ### 4.3 File format
 
 ```
-PVLT | version u16 | flags | kdf{id,m,t,p} | salt[32] | save_salt[32] | nonce[24] | payload_len
+header (120 bytes, fixed): "PVLT" | version u16 | flags u16 | kdf_id u8 | cipher_id u8 | reserved u16
+                           | mem_kib u32 | iterations u32 | lanes u32
+                           | kdf_salt[32] | save_salt[32] | nonce[24] | payload_len u64
 payload = XChaCha20-Poly1305( key=HKDF(master,save_salt), aad=header, plaintext=CBOR(vault) )
 ```
+
+Byte-exact specification: `docs/FORMAT.md` (implemented in M0; the payload model arrives in M1).
 
 - Versioned and self-describing (CBOR inside) so v2 can add fields without breaking v1 readers.
 - Whole vault is one authenticated blob: no partial-leak metadata (entry count, titles, etc. are all inside).

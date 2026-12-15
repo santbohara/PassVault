@@ -1,0 +1,87 @@
+# cargo-deny policy for PassVault. Run with: cargo deny --locked check
+#
+# The most important part is [bans]: PassVault must contain no networking code at all, and CI fails
+# if any crate that could open a network connection enters the dependency tree. This is one of three
+# layers (see PLAN.md section 4.5): this list, a syscall test in CI, and a Linux seccomp filter.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.93
+unused-allowed-license = "allow"
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+    "GPL-3.0-only", # PassVault's own crates
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true # path dependencies between our own crates
+
+# Anything that can talk over a network. If one of these is ever genuinely needed, that is a change
+# to the product's core promise and must be discussed first, not silenced here.
+deny = [
+    # HTTP / web clients and servers
+    { crate = "reqwest" },
+    { crate = "hyper" },
+    { crate = "hyper-util" },
+    { crate = "h2" },
+    { crate = "h3" },
+    { crate = "http" },
+    { crate = "ureq" },
+    { crate = "curl" },
+    { crate = "curl-sys" },
+    { crate = "isahc" },
+    { crate = "surf" },
+    { crate = "attohttpc" },
+    { crate = "minreq" },
+    { crate = "reqwest-middleware" },
+    { crate = "tungstenite" },
+    { crate = "tokio-tungstenite" },
+    { crate = "axum" },
+    { crate = "actix-web" },
+    { crate = "warp" },
+    { crate = "tiny_http" },
+    # TLS stacks
+    { crate = "openssl" },
+    { crate = "openssl-sys" },
+    { crate = "native-tls" },
+    { crate = "rustls" },
+    { crate = "schannel" },
+    { crate = "security-framework" },
+    # Raw sockets and async I/O runtimes that exist mainly for networking
+    { crate = "socket2" },
+    { crate = "tokio" },
+    { crate = "async-std" },
+    { crate = "smol" },
+    { crate = "mio" },
+    { crate = "quinn" },
+    { crate = "trust-dns-resolver" },
+    { crate = "hickory-resolver" },
+    # Telemetry / crash reporting
+    { crate = "sentry" },
+    { crate = "opentelemetry" },
+    { crate = "tracing-opentelemetry" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

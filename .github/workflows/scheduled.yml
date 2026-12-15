@@ -1,0 +1,75 @@
+name: Scheduled checks
+
+# Dependencies get new advisories even when our code does not change, so re-check weekly, and give the
+# fuzzers a longer run than the 30-second smoke test in CI.
+
+on:
+  schedule:
+    - cron: "17 4 * * 1" # Mondays 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  FUZZ_NIGHTLY: nightly-2026-12-14
+
+jobs:
+  advisories:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Cache audit tools
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.tools
+          key: tools-${{ runner.os }}-deny-0.22.3-audit-0.23.0
+      - name: Install cargo-deny and cargo-audit
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install --locked --root ~/.tools cargo-deny --version 0.22.3
+          cargo install --locked --root ~/.tools cargo-audit --version 0.23.0
+      - run: echo "$HOME/.tools/bin" >> "$GITHUB_PATH"
+      - run: cargo deny --locked check advisories
+      - run: cargo audit
+
+  fuzz-long:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchains
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup toolchain install "$FUZZ_NIGHTLY" --profile minimal
+      - name: Cache cargo-fuzz
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.tools
+          key: tools-${{ runner.os }}-fuzz-0.13.2
+      - name: Install cargo-fuzz
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked --root ~/.tools cargo-fuzz --version 0.13.2
+      - run: echo "$HOME/.tools/bin" >> "$GITHUB_PATH"
+      - name: Fuzz each target for 10 minutes
+        run: |
+          for target in parse_header open_vault roundtrip; do
+            cargo "+$FUZZ_NIGHTLY" fuzz run "$target" -- -max_total_time=600
+          done
+      - name: Keep any crashing input
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+          if-no-files-found: ignore

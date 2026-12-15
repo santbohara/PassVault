@@ -1,0 +1,19 @@
+# Keeps the commit-SHA-pinned GitHub Actions and the locked Rust dependencies current.
+# Dependabot only opens pull requests; nothing is merged or released automatically.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci"
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "deps"
+    groups:
+      rustcrypto:
+        patterns: ["argon2", "chacha20poly1305", "hkdf", "sha2", "zeroize", "getrandom"]

@@ -8,3 +8,6 @@ Thumbs.db
 
 # Rust (for when the workspace is added)
 /target
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts

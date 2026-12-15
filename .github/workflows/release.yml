@@ -1,0 +1,183 @@
+name: Release
+
+# Runs only when a version tag is pushed, e.g.  git tag v0.1.0 && git push origin v0.1.0
+# See docs/RELEASING.md. Tags with a hyphen (v0.5.0-rc.1) become pre-releases.
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
+
+# Default to read-only; the publish job asks for exactly what it needs.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  verify:
+    name: verify tag, tests and policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Tag must match the version in Cargo.toml
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          cargo_version="$(cargo metadata --no-deps --format-version 1 --locked \
+            | jq -r '.packages[] | select(.name == "vault-core") | .version')"
+          if [ "v${cargo_version}" != "${TAG}" ]; then
+            echo "::error::Tag ${TAG} does not match Cargo.toml version ${cargo_version}"
+            exit 1
+          fi
+
+      - name: Release notes must exist in CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          # From "## [X.Y.Z]" up to the next "## [" heading or the link references at the bottom.
+          awk -v header="## [${version}]" 'index($0, header) == 1 { found = 1; next }
+                                           /^## \[/                { found = 0 }
+                                           /^\[[^]]+\]: /          { found = 0 }
+                                           found' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "::error::CHANGELOG.md has no section '## [${version}]' with content"
+            exit 1
+          fi
+          cat release-notes.md
+
+      - name: Cache audit tools
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.tools
+          key: tools-${{ runner.os }}-deny-0.22.3-audit-0.23.0
+      - name: Install cargo-deny and cargo-audit
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install --locked --root ~/.tools cargo-deny --version 0.22.3
+          cargo install --locked --root ~/.tools cargo-audit --version 0.23.0
+      - run: echo "$HOME/.tools/bin" >> "$GITHUB_PATH"
+
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo deny --locked check
+      - run: cargo audit
+
+      - name: Keep the release notes for the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
+  build:
+    name: build (${{ matrix.name }})
+    needs: verify
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { name: windows-x64, runner: windows-latest, exe: pvault.exe }
+          # Oldest supported Ubuntu, so the binary runs on older glibc.
+          - { name: linux-x64, runner: ubuntu-22.04, exe: pvault }
+          - { name: linux-arm64, runner: ubuntu-22.04-arm, exe: pvault }
+          - { name: macos-arm64, runner: macos-latest, exe: pvault }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      # No dependency or build cache here on purpose: a poisoned cache must not be able to
+      # influence a release binary.
+      - name: Build
+        run: cargo build --release --locked -p pvault-cli
+
+      - name: Smoke test the binary that will be shipped
+        shell: bash
+        run: target/release/${{ matrix.exe }} selftest
+
+      - name: Package (Linux, macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          name="passvault-${TAG}-${{ matrix.name }}"
+          mkdir -p "stage/${name}" dist
+          cp target/release/${{ matrix.exe }} LICENSE README.md "stage/${name}/"
+          tar -C stage -czf "dist/${name}.tar.gz" "${name}"
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $name = "passvault-$env:TAG-${{ matrix.name }}"
+          New-Item -ItemType Directory -Force -Path "stage/$name", "dist" | Out-Null
+          Copy-Item "target/release/${{ matrix.exe }}", "LICENSE", "README.md" -Destination "stage/$name/"
+          Compress-Archive -Path "stage/$name" -DestinationPath "dist/$name.zip"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pkg-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: checksums, attestation, GitHub Release
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+      id-token: write # sign the build-provenance attestation
+      attestations: write # store the attestation
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pkg-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: notes
+
+      - name: Write SHA256SUMS
+        working-directory: dist
+        run: |
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          flags=()
+          if [[ "${TAG}" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "${TAG}" dist/* \
+            --repo "${GITHUB_REPOSITORY}" \
+            --verify-tag \
+            --title "PassVault ${TAG#v}" \
+            --notes-file notes/release-notes.md \
+            "${flags[@]}"

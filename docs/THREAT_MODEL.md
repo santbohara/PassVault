@@ -1,0 +1,62 @@
+# PassVault threat model
+
+PassVault is a **local-only** password manager: one encrypted file on your disk, no network, no sync,
+no accounts. This document says what that does and does not protect against, so nobody has to guess.
+
+## What PassVault defends against
+
+| Threat | Defence |
+|---|---|
+| **Someone obtains the vault file** (stolen laptop, backup, cloud-synced folder, shared drive) | Argon2id (default 256 MiB, 3 passes) makes every password guess expensive; XChaCha20-Poly1305 encrypts the whole payload; nothing but the format version and KDF settings is readable. |
+| **Someone edits the vault file** to corrupt it or downgrade its security | The entire header is authenticated; the KDF has hard minimums that are enforced on open; any modification fails decryption. |
+| **A hostile or corrupt file opened by mistake** | Strict header validation before any expensive work; bounded sizes; fallible allocation; fuzzed parser. Worst case is wasted time and memory (see limits below), never code execution from file contents. |
+| **Network exfiltration by PassVault itself** | The binary contains no networking code. Three independent checks: a dependency denylist (`deny.toml`), a CI syscall test that fails if the program opens an internet socket, and (Linux, later milestone) a seccomp filter. No updater, no telemetry, no favicon fetching. |
+| **Secrets lingering in memory** | Key material and decrypted payloads are wiped on drop; secrets are held as little as possible. (Process hardening such as locked memory and disabled core dumps arrives in `vault-platform`.) |
+| **Clipboard sniffing / history** | Copied secrets are cleared after a short timeout and flagged to be excluded from clipboard history and cloud clipboards where the OS supports it. |
+| **Compromised build or dependency** | `Cargo.lock` is committed and builds use `--locked`; dependencies are audited and license-checked in CI; GitHub Actions are pinned to commit SHAs; releases have checksums and build-provenance attestations. |
+| **Shoulder surfing / unattended machine** | Auto-lock on idle, minimise and sleep; secrets masked by default. |
+
+## What PassVault does *not* defend against
+
+Be honest about these; no local password manager can fix them.
+
+- **Malware running as you while the vault is unlocked.** It can read process memory, log keystrokes,
+  read the screen and the clipboard. Keep your system clean; lock the vault when not in use.
+- **A compromised operating system, firmware or hardware** (rootkits, hostile hypervisors, cold-boot
+  and DMA attacks).
+- **A weak master password.** The Argon2 cost slows guessing; it cannot rescue "password123". Use a
+  long passphrase; a key file adds a second factor.
+- **Coercion** ("rubber-hose" attacks).
+- **Rollback.** Someone who can write to your disk can put an older copy of your vault in place.
+  Local encrypted backups let you recover; the file format does not detect replacement.
+- **Loss of the vault file or forgetting the password.** There is no recovery and no backdoor by
+  design. Keep your own backups of the file (it is safe to store them anywhere).
+- **Side channels** beyond what the RustCrypto implementations provide (constant-time primitives where
+  the crates offer them).
+
+## Known limits worth knowing
+
+- A hostile vault file can ask for up to 4 GiB of memory and 64 passes of Argon2 when you try to open
+  it. That is a denial-of-service on *your* machine, not a confidentiality problem. The application
+  will show the parameters and ask before running unusually expensive settings (planned for M2).
+- `vault-core` does not lock memory pages; a swap file or hibernation image may contain secrets unless
+  the OS encrypts them. Full-disk encryption is recommended.
+- The file format is not key-committing (see `docs/FORMAT.md`, section 7); this is not exploitable for a
+  local file.
+
+## Cryptographic choices at a glance
+
+| Purpose | Choice |
+|---|---|
+| Password hashing / KDF | Argon2id v1.3, RustCrypto `argon2` |
+| Encryption + integrity | XChaCha20-Poly1305 (192-bit random nonce), RustCrypto `chacha20poly1305` |
+| Per-save subkey | HKDF-SHA256 with a fresh random salt, RustCrypto `hkdf` + `sha2` |
+| Randomness | OS CSPRNG via `getrandom` |
+| Memory wiping | `zeroize` |
+
+One cipher and one KDF: no algorithm negotiation, so no downgrade attacks. The header identifies the
+algorithms only so that a future version can change them deliberately.
+
+## Reporting a problem
+
+See `SECURITY.md`.

@@ -1,0 +1,149 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege: nothing here needs to write to the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Pinned so the fuzz smoke test is reproducible (cargo-fuzz needs a nightly compiler).
+  FUZZ_NIGHTLY: nightly-2026-12-14
+
+jobs:
+  lint:
+    name: fmt + clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/registry
+          key: registry-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: registry-${{ runner.os }}-
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/registry
+          key: registry-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: registry-${{ runner.os }}-
+      - run: cargo test --workspace --locked
+      - name: Self-test of the release binary
+        run: cargo run --release --locked -p pvault-cli -- selftest
+
+  supply-chain:
+    name: dependency policy + advisories
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Cache audit tools
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.tools
+          key: tools-${{ runner.os }}-deny-0.22.3-audit-0.23.0
+      - name: Install cargo-deny and cargo-audit
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install --locked --root ~/.tools cargo-deny --version 0.22.3
+          cargo install --locked --root ~/.tools cargo-audit --version 0.23.0
+      - run: echo "$HOME/.tools/bin" >> "$GITHUB_PATH"
+      - name: Dependency policy (licenses, banned network crates, sources, advisories)
+        run: cargo deny --locked check
+      - name: Known vulnerabilities in Cargo.lock
+        run: cargo audit
+
+  no-network:
+    name: no network system calls (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Install strace
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends strace
+      - run: cargo build --release --locked -p pvault-cli
+      - name: Positive control (the check below must be able to see an internet socket)
+        run: |
+          strace -f -qq -e trace=network -o control.txt \
+            python3 -c 'import socket; socket.socket(socket.AF_INET, socket.SOCK_STREAM).close()'
+          grep -E 'AF_INET' control.txt
+      - name: pvault selftest opens no internet socket
+        run: |
+          strace -f -qq -e trace=network -o trace.txt target/release/pvault selftest
+          echo "--- network-class system calls observed:"
+          cat trace.txt
+          echo "--- end"
+          if grep -E 'AF_INET|AF_INET6|AF_PACKET' trace.txt; then
+            echo "::error::pvault opened a network socket"
+            exit 1
+          fi
+
+  fuzz-smoke:
+    name: fuzz smoke test (30 s per target)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchains
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup toolchain install "$FUZZ_NIGHTLY" --profile minimal
+      - name: Cache cargo-fuzz
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.tools
+          key: tools-${{ runner.os }}-fuzz-0.13.2
+      - name: Install cargo-fuzz
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked --root ~/.tools cargo-fuzz --version 0.13.2
+      - run: echo "$HOME/.tools/bin" >> "$GITHUB_PATH"
+      - name: Fuzz each target briefly
+        run: |
+          for target in parse_header open_vault roundtrip; do
+            cargo "+$FUZZ_NIGHTLY" fuzz run "$target" -- -max_total_time=30
+          done
+      - name: Keep any crashing input
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+          if-no-files-found: ignore
