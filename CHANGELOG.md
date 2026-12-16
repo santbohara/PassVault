@@ -7,6 +7,11 @@ tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-16
+
+Adds import from CSV files, makes it possible to remove a key file again on the KeePass import form, and
+fixes drop-down lists that stayed open.
+
 ### Added
 - Import from a CSV file, next to the KeePass import. The import screen now starts with a choice between
   a KeePass database and a CSV file. For a CSV file PassVault reads the headings and guesses what each
@@ -112,6 +117,7 @@ First tagged build. Foundations only; there is no graphical application yet.
   `SHA256SUMS` and build-provenance attestations.
 - Project documents: plan, threat model, releasing guide, security policy, GPL-3.0-only license.
 
-[Unreleased]: https://github.com/santbohara/PassVault/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/santbohara/PassVault/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/santbohara/PassVault/releases/tag/v0.1.1
 [0.1.0]: https://github.com/santbohara/PassVault/releases/tag/v0.1.0
 [0.0.1]: https://github.com/santbohara/PassVault/releases/tag/v0.0.1
