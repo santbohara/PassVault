@@ -55,8 +55,57 @@ opt-level = 3
 [profile.release.package.hmac]
 opt-level = 3
 
-# Keep crypto fast in `cargo test` (Argon2 with 64 MiB is slow at opt-level 0).
-[profile.dev.package."*"]
+# Keep the crypto and the KeePass import fast in `cargo test` (Argon2 with 64 MiB is very slow at
+# opt-level 0). Only these crates: optimising every dependency made a clean build twice as slow, because it
+# also optimised Slint's .slint compiler and the build scripts and proc macros that only run at build
+# time, and CI pays that cost on every run. `cargo test` inherits this list from `dev`. `keepass` and the
+# small generic crates (`cipher`, `inout`, `digest`, ...) are here because generic code is compiled in
+# the crate that uses it: without them the KeePass test file takes 27 s instead of 3 s.
+[profile.dev.package.argon2]
 opt-level = 3
-[profile.test.package."*"]
+[profile.dev.package.rust-argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.chacha20]
+opt-level = 3
+[profile.dev.package.chacha20poly1305]
+opt-level = 3
+[profile.dev.package.poly1305]
+opt-level = 3
+[profile.dev.package.sha1]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+[profile.dev.package.hkdf]
+opt-level = 3
+[profile.dev.package.aes]
+opt-level = 3
+[profile.dev.package.cbc]
+opt-level = 3
+[profile.dev.package.twofish]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.zxcvbn]
+opt-level = 3
+[profile.dev.package.keepass]
+opt-level = 3
+[profile.dev.package.cipher]
+opt-level = 3
+[profile.dev.package.inout]
+opt-level = 3
+[profile.dev.package.digest]
+opt-level = 3
+[profile.dev.package.block-buffer]
+opt-level = 3
+[profile.dev.package.crypto-common]
+opt-level = 3
+[profile.dev.package.block-modes]
 opt-level = 3
