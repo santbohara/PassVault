@@ -15,6 +15,7 @@
 )]
 
 pub mod app;
+pub mod autostart;
 pub mod browse;
 pub mod clipboard;
 pub mod picker;

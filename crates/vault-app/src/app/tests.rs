@@ -29,12 +29,36 @@ use crate::settings::Paths;
 const START: i64 = 1_794_096_000; // 2026-11-08
 const PASSPHRASE: &str = "correct horse battery staple 7491";
 
+/// A stand-in for the computer's list of programs that start at sign-in.
+#[derive(Clone, Default)]
+struct FakeAutostart {
+    on: Rc<Cell<bool>>,
+    fail: Rc<Cell<bool>>,
+}
+
+impl crate::autostart::Autostart for FakeAutostart {
+    fn is_enabled(&self) -> bool {
+        self.on.get()
+    }
+    fn is_supported(&self) -> bool {
+        true
+    }
+    fn set(&self, enabled: bool) -> Result<(), String> {
+        if self.fail.get() {
+            return Err("Cannot write the startup entry.".to_owned());
+        }
+        self.on.set(enabled);
+        Ok(())
+    }
+}
+
 struct Env {
     headless: Headless,
     ui: AppWindow,
     app: Rc<RefCell<App>>,
     dir: PathBuf,
     clip: Fake,
+    autostart: FakeAutostart,
     clock: Rc<Cell<i64>>,
 }
 
@@ -61,6 +85,7 @@ fn env_in(dir: PathBuf, clock: Rc<Cell<i64>>) -> Env {
     ui.window().set_size(slint::PhysicalSize::new(1280, 800));
     ui.show().unwrap();
     let clip = Fake::new();
+    let autostart = FakeAutostart::default();
     let c = Rc::clone(&clock);
     let config = Config {
         paths: Paths {
@@ -72,6 +97,7 @@ fn env_in(dir: PathBuf, clock: Rc<Cell<i64>>) -> Env {
         kdf: [fast(); 3],
         inline_jobs: true,
         start_folder: Some(dir.clone()),
+        autostart: Box::new(autostart.clone()),
     };
     let app = Rc::new_cyclic(|me| RefCell::new(App::new(&ui, config, me.clone())));
     install(&app, &ui);
@@ -81,6 +107,7 @@ fn env_in(dir: PathBuf, clock: Rc<Cell<i64>>) -> Env {
         app,
         dir,
         clip,
+        autostart,
         clock,
     }
 }
@@ -1753,4 +1780,70 @@ fn going_back_to_the_usual_columns_works() {
             "username", "password", "url", "group", "expires", "modified"
         ]
     );
+}
+
+#[test]
+fn start_at_sign_in_follows_the_switch_and_the_computer() {
+    let e = env("autostart");
+    e.create_vault();
+    e.vault().invoke_open_settings();
+    let p = e.ui.global::<Prefs>();
+    assert!(p.get_autostart_available());
+    assert!(!p.get_start_at_login(), "off until the user asks");
+    p.set_start_at_login(true);
+    p.invoke_changed();
+    assert!(e.autostart.on.get(), "the entry is written");
+    p.set_start_at_login(false);
+    p.invoke_changed();
+    assert!(!e.autostart.on.get(), "and removed again");
+    // The switch shows what is really there when the dialog opens, even if it changed behind our back.
+    e.autostart.on.set(true);
+    e.vault().invoke_open_settings();
+    assert!(e.ui.global::<Prefs>().get_start_at_login());
+}
+
+#[test]
+fn a_failed_startup_entry_puts_the_switch_back_and_says_why() {
+    let e = env("autostart-fail");
+    e.create_vault();
+    e.vault().invoke_open_settings();
+    let p = e.ui.global::<Prefs>();
+    e.autostart.fail.set(true);
+    p.set_start_at_login(true);
+    p.invoke_changed();
+    assert!(!e.autostart.on.get());
+    assert!(!p.get_start_at_login(), "the switch goes back to off");
+    let shell = e.ui.global::<Shell>();
+    assert!(shell.get_toast_is_error());
+    assert!(shell.get_toast().contains("startup entry"));
+}
+
+#[test]
+fn portable_mode_never_writes_a_startup_entry() {
+    let dir = scratch("autostart-portable");
+    let headless = Headless::new(1280, 800);
+    let ui = AppWindow::new().unwrap();
+    ui.show().unwrap();
+    let autostart = FakeAutostart::default();
+    let config = Config {
+        paths: Paths {
+            settings_file: dir.join("passvault-settings.json"),
+            portable: true,
+        },
+        clipboard: Box::new(Fake::new()),
+        clock: Box::new(|| START),
+        kdf: [fast(); 3],
+        inline_jobs: true,
+        start_folder: Some(dir.clone()),
+        autostart: Box::new(autostart.clone()),
+    };
+    let app = Rc::new_cyclic(|me| RefCell::new(App::new(&ui, config, me.clone())));
+    install(&app, &ui);
+    ui.global::<VaultUi>().invoke_open_settings();
+    let p = ui.global::<Prefs>();
+    assert!(!p.get_autostart_available());
+    p.set_start_at_login(true);
+    p.invoke_changed();
+    assert!(!autostart.on.get());
+    drop(headless);
 }

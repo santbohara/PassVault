@@ -100,7 +100,7 @@ jobs:
       matrix:
         include:
           - { name: windows-x64, runner: windows-latest, ext: ".exe" }
-          - { name: linux-x64, runner: ubuntu-22.04, ext: "" }
+          - { name: linux-x64, runner: ubuntu-22.04, ext: "", deb_arch: amd64, appimage_arch: x86_64 }
           - { name: macos-arm64, runner: macos-latest, ext: "" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -126,12 +126,54 @@ jobs:
             echo "${f}${{ matrix.ext }}: ${size} bytes"
             echo "- \`${f}${{ matrix.ext }}\` (${{ matrix.name }}): $((size / 1024)) KiB" >> "$GITHUB_STEP_SUMMARY"
           done
+      # The installers are built here too, so a broken package script or installer script fails a normal
+      # push, not the release.
+      - name: Linux packages (.deb and .rpm)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          DEB_ARCH: ${{ matrix.deb_arch }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm
+          version="$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "vault-core") | .version')"
+          packaging/linux/package-linux.sh "${version}-ci.${GITHUB_RUN_NUMBER}" "${DEB_ARCH}" target/release dist
+      - name: Linux AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          APPIMAGE_ARCH: ${{ matrix.appimage_arch }}
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "vault-core") | .version')-ci.${GITHUB_RUN_NUMBER}"
+          tool="$(packaging/linux/fetch-appimagetool.sh "${APPIMAGE_ARCH}" "${RUNNER_TEMP}/appimagetool")"
+          APPIMAGETOOL="${tool}" packaging/linux/build-appimage.sh "${version}" "${APPIMAGE_ARCH}" target/release dist
+          packaging/linux/check-appimage.sh "dist/PassVault-${version}-${APPIMAGE_ARCH}.AppImage"
+      - name: Windows installer (Inno Setup)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $candidates = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --version 6.4.3 -y --no-progress
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "Inno Setup is not installed" }
+          New-Item -ItemType Directory -Force -Path stage, dist | Out-Null
+          Copy-Item "target/release/passvault.exe", "target/release/pvault.exe", "LICENSE", "README.md" -Destination stage/
+          $version = (cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json).packages | Where-Object { $_.name -eq "vault-core" } | ForEach-Object { $_.version }
+          $env:PV_VERSION = "$version-ci.$env:GITHUB_RUN_NUMBER"
+          $env:PV_FILES = (Resolve-Path stage).Path
+          & $iscc "packaging/windows/passvault.iss"
+          if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
+          Copy-Item "packaging/windows/output/*.exe" -Destination dist/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: passvault-ci-${{ matrix.name }}
           path: |
             target/release/passvault${{ matrix.ext }}
             target/release/pvault${{ matrix.ext }}
+            dist/*
           retention-days: 7
           if-no-files-found: error
 

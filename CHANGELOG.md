@@ -7,6 +7,15 @@ tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+- **Start when I sign in.** A new switch in Settings > Window and tray opens PassVault each time you log
+  in to your computer (combine it with "Start minimised" to keep it in the tray, locked). It writes only
+  to your own startup list: an autostart entry on Linux, a launch agent on macOS and a `Run` value for
+  the current user on Windows. It is unavailable in portable mode.
+- **Installers.** Releases now include a Windows installer (`…-setup.exe`, per user, with an uninstaller
+  and an optional start-at-sign-in choice) and Linux `.deb`, `.rpm` and `.AppImage` files for x86-64 and arm64.
+  The `.zip` and `.tar.gz` archives stay. Uninstalling never deletes vaults or settings.
+
 ## [0.1.1] - 2026-12-16
 
 Adds import from CSV files, makes it possible to remove a key file again on the KeePass import form, and

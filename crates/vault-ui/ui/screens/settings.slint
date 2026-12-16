@@ -222,6 +222,13 @@ export component SettingsDialog inherits PvModal {
                 if Prefs.page == 2: VerticalLayout {
                     alignment: start;
                     SettingRow {
+                        title: "Start PassVault when I sign in";
+                        description: Prefs.autostart-available
+                            ? "Opens PassVault each time you log in to this computer. Add \"Start minimised\" below to keep it in the tray, locked."
+                            : "Not available in portable mode, or on this system.";
+                        PvSwitch { checked <=> Prefs.start-at-login; enabled: Prefs.autostart-available; label: "Start when I sign in"; toggled => { Prefs.changed(); } }
+                    }
+                    SettingRow {
                         title: "Show an icon in the system tray";
                         description: "Needed for the options below. On GNOME, tray icons need the AppIndicator extension.";
                         PvSwitch { checked <=> Prefs.tray-icon; label: "Tray icon"; toggled => { Prefs.changed(); } }

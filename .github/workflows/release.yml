@@ -93,8 +93,8 @@ jobs:
           # line tool) are built and shipped in every archive.
           - { name: windows-x64, runner: windows-latest, ext: ".exe" }
           # Oldest supported Ubuntu, so the binary runs on older glibc.
-          - { name: linux-x64, runner: ubuntu-22.04, ext: "" }
-          - { name: linux-arm64, runner: ubuntu-22.04-arm, ext: "" }
+          - { name: linux-x64, runner: ubuntu-22.04, ext: "", deb_arch: amd64, appimage_arch: x86_64 }
+          - { name: linux-arm64, runner: ubuntu-22.04-arm, ext: "", deb_arch: arm64, appimage_arch: aarch64 }
           - { name: macos-arm64, runner: macos-latest, ext: "" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -148,6 +148,55 @@ jobs:
           New-Item -ItemType Directory -Force -Path "stage/$name", "dist" | Out-Null
           Copy-Item "target/release/passvault.exe", "target/release/pvault.exe", "LICENSE", "README.md" -Destination "stage/$name/"
           Compress-Archive -Path "stage/$name" -DestinationPath "dist/$name.zip"
+
+      # An installer gives Windows users a Start menu entry, an uninstaller in "Apps & features" and an
+      # optional "start when I sign in" choice. The plain .zip above stays for people who want no installer.
+      - name: Windows installer (Inno Setup)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $name = "passvault-$env:TAG-${{ matrix.name }}"
+          $candidates = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --version 6.4.3 -y --no-progress
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "Inno Setup is not installed" }
+          $env:PV_VERSION = $env:TAG.TrimStart('v')
+          $env:PV_FILES = (Resolve-Path "stage/$name").Path
+          & $iscc "packaging/windows/passvault.iss"
+          if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
+          Copy-Item "packaging/windows/output/*.exe" -Destination "dist/"
+
+      # .deb for Debian, Ubuntu and relatives; .rpm for Fedora, openSUSE and relatives. Both are built from
+      # the programs above and checked with the distributions' own tools (dpkg-deb, rpm).
+      - name: Linux packages (.deb and .rpm)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+          DEB_ARCH: ${{ matrix.deb_arch }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm
+          packaging/linux/package-linux.sh "${TAG#v}" "${DEB_ARCH}" target/release dist
+
+      # One file that runs without installing. The tool that builds it is downloaded at a pinned version and
+      # checked against a pinned SHA-256 first (see packaging/linux/fetch-appimagetool.sh).
+      - name: Linux AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+          APPIMAGE_ARCH: ${{ matrix.appimage_arch }}
+        run: |
+          tool="$(packaging/linux/fetch-appimagetool.sh "${APPIMAGE_ARCH}" "${RUNNER_TEMP}/appimagetool")"
+          APPIMAGETOOL="${tool}" packaging/linux/build-appimage.sh "${TAG#v}" "${APPIMAGE_ARCH}" target/release dist
+          image="dist/PassVault-${TAG#v}-${APPIMAGE_ARCH}.AppImage"
+          packaging/linux/check-appimage.sh "${image}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

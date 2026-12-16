@@ -36,6 +36,11 @@ Be honest about these; no local password manager can fix them.
 
 ## Known limits worth knowing
 
+- **Start when I sign in** adds one entry to the current user's own startup list (an autostart file, a
+  launch agent or a `Run` registry value). It holds only the path of the PassVault program, never a
+  vault, password or setting. Anyone who can already write to your startup list can run programs as you,
+  so the entry gives them nothing new; but if the program file itself is in a folder others can write to,
+  they could replace it, so install PassVault in a folder only you (or administrators) can change.
 - A hostile vault file can ask for up to 4 GiB of memory and 64 passes of Argon2 when you try to open
   it. That is a denial-of-service on *your* machine, not a confidentiality problem. The application
   will show the parameters and ask before running unusually expensive settings (planned for M2).

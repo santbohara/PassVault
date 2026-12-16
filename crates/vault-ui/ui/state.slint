@@ -370,6 +370,10 @@ export global Prefs {
     in-out property <bool> minimize-to-tray: false;
     in-out property <bool> close-to-tray: false;
     in-out property <bool> start-minimized: false;
+    /// Whether PassVault starts when the user signs in (the real state of the computer, not a stored copy).
+    in-out property <bool> start-at-login: false;
+    /// False in portable mode and on systems that cannot do it; the switch is then disabled.
+    in property <bool> autostart-available: true;
     in-out property <int> bin-days-index: 2;
     in property <[string]> auto-lock-options;
     in property <[string]> clipboard-options;

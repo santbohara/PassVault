@@ -46,7 +46,13 @@ Commit identity used so far: the GitHub noreply address.
    added for the Slint tree: BSL-1.0 and Unlicense (allowed), MPL-2.0 for `option-ext` only (an exception).
    Still to do: run `cargo audit` locally (CI's advisory check passed) and check the fuzz crate still builds.
    Add these licences to THIRD_PARTY_NOTICES.md (item 5).
-4. **CI and release.** Written, not yet run on GitHub. `release.yml` now builds `passvault` and `pvault`
+4. **CI and release.** Update: `.deb`, `.rpm` and a Windows Inno Setup installer are now built in
+   `release.yml` and (as a check) in `ci.yml`; start-at-sign-in is a Settings switch (`autostart.rs`).
+   None of the package or installer scripts has run on a real runner yet: watch the first CI run and
+   the first tag. AppImage is built too with `appimagetool` 1.9.1 pinned by SHA-256
+   (`packaging/linux/fetch-appimagetool.sh`); the tool was downloaded and hashed here but never run
+   here, only CI runs it. The Windows exe has no embedded icon yet (needs an
+   `.ico`). Original item: Written, not yet run on GitHub. `release.yml` now builds `passvault` and `pvault`
    in every archive (Linux archives also carry the desktop file and icon), and `ci.yml` has a `gui-build`
    job that builds both on Windows, Linux and macOS for pushes to `main` and "Run workflow", keeping them as
    `passvault-ci-<system>` artifacts for 7 days (see `RELEASING.md`). To do: push, watch the first run and

@@ -57,6 +57,8 @@ pub struct Config {
     pub inline_jobs: bool,
     /// Where the file picker starts the first time.
     pub start_folder: Option<PathBuf>,
+    /// The list of programs that start when the user signs in.
+    pub autostart: Box<dyn crate::autostart::Autostart>,
 }
 
 impl Config {
@@ -70,6 +72,7 @@ impl Config {
             kdf: [KdfParams::BALANCED, KdfParams::STRONG, KdfParams::PARANOID],
             inline_jobs: false,
             start_folder: None,
+            autostart: Box::new(crate::autostart::SystemAutostart),
         }
     }
 }
@@ -168,6 +171,7 @@ pub struct App {
     pub(crate) settings: Settings,
     pub(crate) clock: Box<dyn Fn() -> Timestamp>,
     pub(crate) clip: Keeper<Box<dyn Clipboard>>,
+    pub(crate) autostart: Box<dyn crate::autostart::Autostart>,
     pub(crate) kdf: [KdfParams; 3],
     pub(crate) jobs: Jobs,
     pub(crate) state: State,
@@ -211,6 +215,7 @@ impl App {
             settings,
             clock: config.clock,
             clip: Keeper::new(config.clipboard),
+            autostart: config.autostart,
             kdf: config.kdf,
             jobs: Jobs::new(config.inline_jobs),
             state: State::Closed,

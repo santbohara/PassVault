@@ -28,6 +28,9 @@ impl App {
             .open_vault()
             .map(|ov| ov.session.vault().settings().recycle_bin_retention_days);
         let s = self.settings.clone();
+        let at_login = self.autostart.is_enabled();
+        // A portable copy may sit on a USB stick; an entry pointing there would be wrong most days.
+        let autostart_available = self.autostart.is_supported() && !self.paths.portable;
         let note = self.paths.note();
         let path = self.paths.settings_file.display().to_string();
         self.with_ui(|ui| {
@@ -43,6 +46,8 @@ impl App {
             p.set_minimize_to_tray(s.minimize_to_tray);
             p.set_close_to_tray(s.close_to_tray);
             p.set_start_minimized(s.start_minimized);
+            p.set_start_at_login(at_login);
+            p.set_autostart_available(autostart_available);
             p.set_auto_lock_options(strings(&AUTO_LOCK_LABELS));
             p.set_clipboard_options(strings(&CLIPBOARD_LABELS));
             p.set_bin_days_options(strings(&BIN_LABELS));
@@ -62,6 +67,22 @@ impl App {
         self.with_ui(|ui| ui.global::<Prefs>().set_open(false));
     }
 
+    /// Adds or removes the start-at-sign-in entry if the switch no longer matches the computer. If the
+    /// change fails, the switch goes back to what is really there and the user is told why.
+    fn apply_autostart(&mut self, wanted: bool) {
+        if self.paths.portable
+            || !self.autostart.is_supported()
+            || wanted == self.autostart.is_enabled()
+        {
+            return;
+        }
+        if let Err(message) = self.autostart.set(wanted) {
+            let actual = self.autostart.is_enabled();
+            self.with_ui(|ui| ui.global::<Prefs>().set_start_at_login(actual));
+            self.toast(&message, true);
+        }
+    }
+
     /// The user changed something in the settings dialog: apply and store everything.
     pub(crate) fn prefs_changed(&mut self) {
         let read = self.with_ui_value(|ui| {
@@ -77,6 +98,7 @@ impl App {
                 p.get_close_to_tray(),
                 p.get_start_minimized(),
                 p.get_bin_days_index(),
+                p.get_start_at_login(),
             ))
         });
         let Some((
@@ -90,6 +112,7 @@ impl App {
             close_tray,
             start_min,
             bin,
+            at_login,
         )) = read
         else {
             return;
@@ -107,6 +130,7 @@ impl App {
         s.minimize_to_tray = tray && min_tray;
         s.close_to_tray = tray && close_tray;
         s.start_minimized = tray && start_min;
+        self.apply_autostart(at_login);
         self.apply_theme();
         self.update_auto_lock_text();
         self.touch_activity();

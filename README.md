@@ -30,11 +30,27 @@ Written in Rust for Windows, Linux and macOS. A modern take on the idea behind K
 
 ## Getting it
 
-Download the archive for your system from the [Releases](../../releases) page (Windows, Linux and macOS),
-unpack it and run `passvault`. Each release lists checksums (`SHA256SUMS`), and releases made from a public repository also carry build
+Download the file for your system from the [Releases](../../releases) page:
+
+| System | File | How |
+|---|---|---|
+| Windows | `…-windows-x64-setup.exe` | Run the installer. It adds a Start menu entry and an uninstaller (Settings > Apps), and can start PassVault when you sign in. |
+| Windows | `…-windows-x64.zip` | No installer: unpack and run `passvault.exe`. |
+| Debian, Ubuntu, Mint | `passvault_…_amd64.deb` or `_arm64.deb` | `sudo apt install ./passvault_….deb` (remove with `sudo apt remove passvault`). |
+| Fedora, openSUSE, RHEL | `passvault-….x86_64.rpm` or `.aarch64.rpm` | `sudo dnf install ./passvault-….rpm` (remove with `sudo dnf remove passvault`). |
+| Any Linux | `PassVault-….AppImage` (x86_64 or aarch64) | No install: `chmod +x PassVault-*.AppImage`, then run it. |
+| Any Linux | `…-linux-x64.tar.gz` or `-arm64` | Unpack and run `passvault`; the folder also holds a desktop entry and icon. |
+| macOS | `…-macos-arm64.tar.gz` | Unpack and run `passvault`. |
+
+Each release lists checksums (`SHA256SUMS`), and releases made from a public repository also carry build
 attestations; how to check them, and why Windows and macOS warn about unsigned programs, is in
 [`docs/RELEASING.md`](docs/RELEASING.md). To keep the settings next to the program instead of in your user
 folder, put an empty file called `portable.flag` beside it.
+
+To open PassVault each time you sign in, turn on **Start PassVault when I sign in** in Settings > Window
+and tray (and **Start minimised** there to keep it in the tray, locked). It works however you installed
+PassVault and only touches your own startup list. Uninstalling a package or the Windows installer never
+deletes your vaults or your settings.
 
 On Linux the window needs X11 (with `libxkbcommon-x11`) or Wayland.
 

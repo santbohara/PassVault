@@ -28,7 +28,7 @@ Tags containing a hyphen (`v0.5.0-rc.1`, `v0.2.0-beta.1`) are published as **pre
 | Stage | What happens | Fails the release if... |
 |---|---|---|
 | **verify** | Checks the tag equals the version in `Cargo.toml`; runs fmt, clippy, tests, `cargo deny`, `cargo audit`; extracts notes from `CHANGELOG.md`. | the tag and version differ, a check fails, or the notes are missing |
-| **build** | `cargo build --release --locked` of the desktop app (`passvault`) and the command line tool (`pvault`) for Windows x64, Linux x64, Linux arm64 and macOS arm64; prints the binary sizes; packages each (`.zip` on Windows, `.tar.gz` elsewhere); runs `selftest` on the freshly built `pvault`. | a build fails or the smoke test fails |
+| **build** | `cargo build --release --locked` of the desktop app (`passvault`) and the command line tool (`pvault`) for Windows x64, Linux x64, Linux arm64 and macOS arm64; prints the binary sizes; packages each (`.zip` and an Inno Setup installer on Windows, `.tar.gz` plus `.deb`, `.rpm` and `.AppImage` on Linux, `.tar.gz` on macOS); runs `selftest` on the freshly built `pvault`. | a build fails or the smoke test fails |
 | **publish** | Writes `SHA256SUMS`, creates build-provenance attestations (only when the repository is public, see below), creates the GitHub Release with the files and notes. | any earlier stage failed (nothing is published) |
 
 Only first-party GitHub actions (`actions/*`) are used, each pinned to a commit SHA. The release is
@@ -41,11 +41,23 @@ action in the chain.
 |---|---|
 | `passvault-vX.Y.Z-windows-x64.zip` | `passvault.exe` (the app), `pvault.exe` (command line), `LICENSE`, `README.md` |
 | `passvault-vX.Y.Z-linux-x64.tar.gz`, `…-linux-arm64.tar.gz` | `passvault`, `pvault`, `LICENSE`, `README.md`, plus `passvault.desktop` and `passvault.png` for the desktop menu and taskbar |
+| `passvault-vX.Y.Z-windows-x64-setup.exe` | The Windows installer (built from `packaging/windows/passvault.iss`): per-user by default, Start menu entry, uninstaller in Apps, optional "start when I sign in". It never deletes vaults or settings. Unsigned, so Windows SmartScreen warns like it does for the `.zip`. |
+| `passvault_X.Y.Z_amd64.deb`, `…_arm64.deb` | Debian-family package (`packaging/linux/build-deb.sh`): programs in `/usr/bin`, menu entry and icon. |
+| `passvault-X.Y.Z-1.x86_64.rpm`, `….aarch64.rpm` | Fedora/openSUSE-family package (`packaging/linux/passvault.spec`). |
+| `PassVault-X.Y.Z-x86_64.AppImage`, `…-aarch64.AppImage` | One file that runs without installing (`packaging/linux/build-appimage.sh`). Built with `appimagetool` 1.9.1, which the workflow downloads and checks against a pinned SHA-256 (`packaging/linux/fetch-appimagetool.sh`) before use. To upgrade it, change the version and both checksums together. |
 | `passvault-vX.Y.Z-macos-arm64.tar.gz` | `passvault`, `pvault`, `LICENSE`, `README.md` (a plain program, not yet an `.app` bundle) |
 
 On Linux the desktop file expects `passvault` on the `PATH`. To install for one user: copy the program
 to `~/.local/bin/`, `passvault.desktop` to `~/.local/share/applications/` and `passvault.png` to
 `~/.local/share/icons/hicolor/256x256/apps/`.
+
+A pre-release tag such as `v0.5.0-rc.1` becomes version `0.5.0~rc.1` in the `.deb` and release `0.rc.1` in
+the `.rpm`, so the final release replaces it.
+
+The package scripts are checked on every push to `main` by the CI workflow (it builds the `.deb`, `.rpm`
+and the Windows installer and uploads them with the test build), so a broken script is found before a tag.
+A package cannot remove a user's own autostart entry; a leftover entry points at a program that is gone and
+is ignored by the desktop. The Windows uninstaller removes it.
 
 ## Trying a build without a tag
 
