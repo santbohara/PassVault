@@ -7,6 +7,11 @@ tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-16
+
+Fixes PassVault not starting on some Windows computers, stops it from starting a second copy, and lets
+the Windows installer replace a copy that is running in the tray.
+
 ### Fixed
 - **Only one PassVault runs.** Starting PassVault while it is already running used to start another copy,
   each with its own tray icon; with "Start minimised" the new copy showed nothing, so double-clicking
@@ -163,7 +168,9 @@ First tagged build. Foundations only; there is no graphical application yet.
   `SHA256SUMS` and build-provenance attestations.
 - Project documents: plan, threat model, releasing guide, security policy, GPL-3.0-only license.
 
-[Unreleased]: https://github.com/santbohara/PassVault/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/santbohara/PassVault/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/santbohara/PassVault/releases/tag/v0.2.1
+[0.2.0]: https://github.com/santbohara/PassVault/releases/tag/v0.2.0
 [0.1.1]: https://github.com/santbohara/PassVault/releases/tag/v0.1.1
 [0.1.0]: https://github.com/santbohara/PassVault/releases/tag/v0.1.0
 [0.0.1]: https://github.com/santbohara/PassVault/releases/tag/v0.0.1
