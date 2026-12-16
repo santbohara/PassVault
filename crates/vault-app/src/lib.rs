@@ -22,3 +22,4 @@ pub mod run;
 pub mod settings;
 pub mod strength;
 pub mod timefmt;
+pub mod window;

@@ -5,6 +5,8 @@ import { PvButton } from "../components/button.slint";
 import { VaultUi } from "../state.slint";
 
 export component Sidebar inherits Rectangle {
+    /// Something was chosen; a sidebar that floats over the list closes on it.
+    callback acted;
     background: Theme.bg;
     width: 236px;
 
@@ -60,7 +62,7 @@ export component Sidebar inherits Rectangle {
                         }
                         ta := TouchArea {
                             mouse-cursor: MouseCursor.pointer;
-                            clicked => { VaultUi.nav-picked(item.id); }
+                            clicked => { VaultUi.nav-picked(item.id); root.acted(); }
                         }
                     }
                 }
@@ -71,7 +73,7 @@ export component Sidebar inherits Rectangle {
             icon: "plus";
             kind: "ghost";
             height: 32px;
-            clicked => { VaultUi.add-group(); }
+            clicked => { VaultUi.add-group(); root.acted(); }
         }
     }
     Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }

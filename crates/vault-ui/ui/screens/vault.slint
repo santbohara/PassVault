@@ -31,6 +31,12 @@ component MenuLine inherits Rectangle {
 
 export component VaultScreen inherits Rectangle {
     background: Theme.bg;
+    // A narrow window has no room for the sidebar beside the list, so it is hidden and the handle in the
+    // header opens it over the list. A wide window keeps it beside the list; the same handle folds it away.
+    private property <bool> compact: root.width < 960px;
+    private property <bool> docked: !root.compact && !VaultUi.sidebar-folded;
+    private property <length> dock-width: root.docked ? 236px : 0px;
+    changed compact => { VaultUi.sidebar-drawer = false; }
     private property <length> menu-x: 0px;
     private property <length> menu-y: 0px;
     private property <string> menu-id;
@@ -63,17 +69,30 @@ export component VaultScreen inherits Rectangle {
             if event.text == " " { VaultUi.toggle-reveal(); return accept; }
             if event.text == Key.DownArrow { VaultUi.move-selection(1); return accept; }
             if event.text == Key.UpArrow { VaultUi.move-selection(-1); return accept; }
-            if event.text == Key.Escape { VaultUi.clear-selection(); return accept; }
+            if event.text == Key.Escape {
+                if VaultUi.sidebar-drawer { VaultUi.sidebar-drawer = false; return accept; }
+                VaultUi.clear-selection();
+                return accept;
+            }
             return reject;
         }
 
         VerticalLayout {
-            header := VaultHeader { }
+            header := VaultHeader {
+                sidebar-shown: root.docked || VaultUi.sidebar-drawer;
+                toggle-sidebar => {
+                    if root.compact {
+                        VaultUi.sidebar-drawer = !VaultUi.sidebar-drawer;
+                    } else {
+                        VaultUi.sidebar-folded = !VaultUi.sidebar-folded;
+                    }
+                }
+            }
             HorizontalLayout {
-                Sidebar { }
+                if root.docked: Sidebar { }
                 if VaultUi.view == ViewMode.list: HorizontalLayout {
                     EntryList {
-                        width: clamp((root.width - 236px) * 0.38, 320px, 460px);
+                        width: clamp((root.width - root.dock-width) * 0.38, 320px, 460px);
                         menu(id, x, y) => { root.open-menu(id, x, y); }
                     }
                     VRule { }
@@ -88,7 +107,27 @@ export component VaultScreen inherits Rectangle {
                     menu(id, x, y) => { root.open-menu(id, x, y); }
                 }
             }
-            StatusBar { }
+            status := StatusBar { }
+        }
+    }
+
+    // The sidebar of a narrow window, opened with the handle: over the list, under the header.
+    if VaultUi.sidebar-drawer && root.compact: Rectangle {
+        x: 0px;
+        y: header.height;
+        width: root.width;
+        height: root.height - header.height - status.height;
+        Rectangle {
+            background: #00000040;
+            TouchArea { clicked => { VaultUi.sidebar-drawer = false; } }
+        }
+        Sidebar {
+            x: 0px;
+            height: parent.height;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000055;
+            drop-shadow-offset-x: 4px;
+            acted => { VaultUi.sidebar-drawer = false; }
         }
     }
 

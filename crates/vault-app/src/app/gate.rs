@@ -13,7 +13,7 @@ use vault_store::{Options, VaultFile};
 use vault_ui::{Create, Gate, Picker, Preset, Screen};
 use zeroize::Zeroizing;
 
-use super::{App, Outcome, Prompt, picker_item, recent_detail, recent_item, screen};
+use super::{App, Outcome, Prompt, picker_item, recent_detail, recent_item};
 use crate::picker::{Browser, Show};
 use crate::{strength, timefmt};
 
@@ -222,14 +222,17 @@ impl App {
                 },
                 |r| r.name.clone(),
             );
-            let detail = recent_detail(p, recent.map_or(now, |r| r.last_opened), now);
+            let detail = format!(
+                "Opened {}",
+                timefmt::ago(recent.map_or(now, |r| r.last_opened), now)
+            );
             (name, detail, p.display().to_string())
         });
         let key_label = self
             .gate
             .keyfile
             .as_ref()
-            .map_or_else(|| "None".to_owned(), |k| k.label.clone());
+            .map_or_else(String::new, |k| k.label.clone());
         let has_vault = chosen.is_some();
         let message = message.unwrap_or("").to_owned();
         self.with_ui(|ui| {
@@ -241,17 +244,11 @@ impl App {
             g.set_vault_path(path.into());
             g.set_keyfile_label(key_label.into());
             g.set_error(message.into());
-            g.set_kdf_note(
-                "Unlocking takes a moment on purpose: it makes guessing passwords slow.".into(),
-            );
-            screen(
-                ui,
-                if has_vault {
-                    Screen::Unlock
-                } else {
-                    Screen::Welcome
-                },
-            );
+        });
+        self.show_screen(if has_vault {
+            Screen::Unlock
+        } else {
+            Screen::Welcome
         });
     }
 
@@ -272,7 +269,7 @@ impl App {
 
     pub(crate) fn clear_gate_keyfile(&mut self) {
         self.gate.keyfile = None;
-        self.with_ui(|ui| ui.global::<Gate>().set_keyfile_label("None".into()));
+        self.with_ui(|ui| ui.global::<Gate>().set_keyfile_label("".into()));
     }
 
     pub(crate) fn unlock(&mut self, password: &str) {
@@ -364,8 +361,8 @@ impl App {
             c.set_error("".into());
             c.set_source_label("No file chosen".into());
             c.set_source_keyfile_label("None".into());
-            screen(ui, Screen::Create);
         });
+        self.show_screen(Screen::Create);
         self.refresh_presets();
         if self.kdf_time.is_none() {
             let params = self.kdf[0];

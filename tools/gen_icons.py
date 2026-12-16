@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates crates/vault-app/ui/icons.slint: every icon of the interface as vector paths.
+"""Generates crates/vault-ui/ui/icons.slint: every icon of the interface as vector paths.
 
 The icons are stroke icons on a 24x24 grid in the style of the Lucide set (ISC licence), taken from the
 design mock-up in design/canvas and extended where the application needs more. They are drawn as Slint
@@ -40,6 +40,7 @@ ICONS = {
     "search": [("circle", 11, 11, 7), ("path", "m20 20-3.5-3.5")],
     "view-list": [("rect", 4, 4, 16, 6, 1.5), ("rect", 4, 14, 16, 6, 1.5)],
     "view-table": [("rect", 3, 4, 18, 16, 2), ("path", "M3 10h18M3 15h18M9 10v10")],
+    "sidebar": [("rect", 3, 4, 18, 16, 2), ("path", "M9 4v16")],
     "activity": [("path", "M3 12h4l2-5 4 10 2-5h6")],
     "sliders": [
         ("path", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"),
@@ -145,7 +146,7 @@ def main():
     out.append("}\n\n")
     names = ", ".join(f'"{n}"' for n in ICONS)
     out.append(f"// All icon names, for the icon sheet used in screenshot tests.\nexport global IconNames {{\n    out property <[string]> all: [{names}];\n}}\n")
-    target = Path(__file__).resolve().parent.parent / "crates" / "vault-app" / "ui" / "icons.slint"
+    target = Path(__file__).resolve().parent.parent / "crates" / "vault-ui" / "ui" / "icons.slint"
     target.write_text("".join(out))
     print(f"wrote {target.relative_to(target.parents[3])} with {len(ICONS)} icons")
 

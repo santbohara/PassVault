@@ -30,7 +30,7 @@ const START: i64 = 1_794_096_000; // 2026-11-08
 const PASSPHRASE: &str = "correct horse battery staple 7491";
 
 struct Env {
-    _headless: Headless,
+    headless: Headless,
     ui: AppWindow,
     app: Rc<RefCell<App>>,
     dir: PathBuf,
@@ -76,7 +76,7 @@ fn env_in(dir: PathBuf, clock: Rc<Cell<i64>>) -> Env {
     let app = Rc::new_cyclic(|me| RefCell::new(App::new(&ui, config, me.clone())));
     install(&app, &ui);
     Env {
-        _headless: headless,
+        headless,
         ui,
         app,
         dir,
@@ -262,6 +262,9 @@ fn lock_and_unlock_round_trip() {
     e.create_vault();
     e.add("Cloud Console", "root", "s3cret-one");
     e.lock();
+    // The unlock card says which vault and when it was last opened, without the long path.
+    let card = e.ui.global::<Gate>().get_vault_detail();
+    assert!(card.starts_with("Opened "), "{card}");
     // Everything that was on screen is gone
     assert_eq!(e.rows().len(), 0);
     assert!(!e.vault().get_has_detail());
@@ -277,6 +280,87 @@ fn lock_and_unlock_round_trip() {
     e.unlock(PASSPHRASE);
     assert_eq!(e.screen(), Screen::Vault);
     assert_eq!(e.titles(), ["Cloud Console"]);
+}
+
+#[test]
+fn windows_internal_path_prefixes_are_not_shown() {
+    use std::path::Path;
+    let plain = |p: &str| super::plain_path(Path::new(p));
+    assert_eq!(
+        plain(r"\\?\C:\Users\alex\Documents"),
+        Path::new(r"C:\Users\alex\Documents")
+    );
+    assert_eq!(plain(r"\\?\UNC\nas\vaults"), Path::new(r"\\nas\vaults"));
+    assert_eq!(plain(r"C:\Users\alex"), Path::new(r"C:\Users\alex"));
+    assert_eq!(
+        plain("/home/alex/v.pvault"),
+        Path::new("/home/alex/v.pvault")
+    );
+}
+
+/// A size from the interface, in whole pixels.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn px(length: f32) -> u32 {
+    length.round() as u32
+}
+
+/// The window's size in logical pixels, after the resize that follows a screen change has run.
+fn window_size(e: &Env) -> (u32, u32) {
+    e.headless.tick();
+    let size = e.ui.window().size();
+    (size.width, size.height)
+}
+
+#[test]
+fn the_window_is_small_for_unlock_and_returns_to_its_size_afterwards() {
+    let e = env("window-size");
+    let shell = e.ui.global::<Shell>();
+    let small = (px(shell.get_small_width()), px(shell.get_small_height()));
+    let full = (px(shell.get_full_width()), px(shell.get_full_height()));
+    assert_ne!(small, full);
+
+    // The create form is not the unlock screen: it uses the full size.
+    e.ui.global::<Gate>().invoke_create_new();
+    assert_eq!(window_size(&e), full);
+    e.create_vault();
+    assert_eq!(
+        window_size(&e),
+        full,
+        "opening the vault must not resize the window"
+    );
+
+    // The user makes the window bigger; locking shrinks it, unlocking brings that size back.
+    e.ui.window().set_size(slint::PhysicalSize::new(1300, 850));
+    assert_eq!(window_size(&e), (1300, 850));
+    e.lock();
+    assert_eq!(window_size(&e), small);
+    e.unlock("wrong password");
+    assert_eq!(
+        window_size(&e),
+        small,
+        "a failed unlock must leave the window alone"
+    );
+    e.unlock(PASSPHRASE);
+    assert_eq!(e.screen(), Screen::Vault);
+    assert_eq!(window_size(&e), (1300, 850));
+}
+
+#[test]
+fn a_maximised_window_is_maximised_again_after_unlocking() {
+    let e = env("window-maximised");
+    e.create_vault();
+    e.ui.window().set_maximized(true);
+    e.lock();
+    assert!(
+        !e.ui.window().is_maximized(),
+        "the small window must not stay maximised"
+    );
+    e.unlock(PASSPHRASE);
+    let _ = window_size(&e);
+    assert!(
+        e.ui.window().is_maximized(),
+        "the window was maximised before it locked"
+    );
 }
 
 #[test]
@@ -387,10 +471,17 @@ fn a_generated_key_file_is_required_to_unlock() {
     e.lock();
     e.unlock("");
     assert_eq!(e.screen(), Screen::Unlock, "the key file is needed");
+    // No key file is chosen yet: the label is empty, which is what hides the remove button.
+    assert_eq!(e.ui.global::<Gate>().get_keyfile_label(), "");
     e.ui.global::<Gate>().invoke_choose_keyfile();
     e.ui.global::<Picker>().invoke_choose("my.key".into());
     e.ui.global::<Picker>().invoke_confirm();
     assert_eq!(e.ui.global::<Gate>().get_keyfile_label(), "my.key");
+    e.ui.global::<Gate>().invoke_clear_keyfile();
+    assert_eq!(e.ui.global::<Gate>().get_keyfile_label(), "");
+    e.ui.global::<Gate>().invoke_choose_keyfile();
+    e.ui.global::<Picker>().invoke_choose("my.key".into());
+    e.ui.global::<Picker>().invoke_confirm();
     e.unlock("");
     assert_eq!(e.screen(), Screen::Vault);
 }

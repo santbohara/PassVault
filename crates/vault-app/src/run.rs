@@ -91,6 +91,8 @@ pub fn run() -> Result<(), String> {
         ui.show()
             .map_err(|e| format!("cannot show the window: {e}"))?;
     }
+    // The window system's own window exists only once the window is shown; the title bar follows the theme.
+    crate::window::sync_title_bar(&ui);
     update_minimize_hint(&ui);
     // A visible tray icon keeps the loop alive while the window is hidden; quitting is explicit.
     let result = slint::run_event_loop_until_quit().map_err(|e| e.to_string());
@@ -124,6 +126,7 @@ fn wire_tray(app: &Rc<RefCell<App>>, ui: &AppWindow, tray: &Rc<AppTray>) {
         move || {
             if let Some(ui) = ui.upgrade() {
                 let _ = ui.show();
+                crate::window::sync_title_bar(&ui);
                 update_minimize_hint(&ui);
                 ui.window().with_winit_window(|w| {
                     w.set_minimized(false);

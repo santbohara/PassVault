@@ -43,10 +43,13 @@ export component IconSheet inherits Window {
 export component AppWindow inherits Window {
     title: Shell.title;
     icon: @image-url("../assets/icon-256.png");
-    preferred-width: 1040px;
-    preferred-height: 680px;
-    min-width: 760px;
-    min-height: 520px;
+    // The unlock and welcome screens ask for a small window; everything else for the full one. These are
+    // the sizes at start-up; after that the program resizes the window itself (see vault-app `window`).
+    private property <bool> small: Shell.screen == Screen.welcome || Shell.screen == Screen.unlock;
+    preferred-width: root.small ? Shell.small-width : Shell.full-width;
+    preferred-height: root.small ? Shell.small-height : Shell.full-height;
+    min-width: root.small ? Shell.small-min-width : 760px;
+    min-height: root.small ? Shell.small-min-height : 520px;
     background: Theme.bg;
     default-font-family: Theme.font-sans;
     default-font-size: 13px;

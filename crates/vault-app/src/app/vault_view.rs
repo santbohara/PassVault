@@ -14,7 +14,7 @@ use vault_ui::{
 use zeroize::Zeroizing;
 
 use super::gate::store_error;
-use super::{App, OpenVault, Prompt, State, choice, nav_item, screen};
+use super::{App, OpenVault, Prompt, State, choice, nav_item};
 use crate::browse::{self, GroupNames, Nav, Selection, Sort, SortKey};
 use crate::settings::{DEFAULT_COLUMNS, TABLE_COLUMNS};
 use crate::{strength, timefmt};
@@ -122,8 +122,8 @@ impl App {
             v.set_file_label(file_label.into());
             v.set_query("".into());
             v.set_status("Saved locally".into());
-            screen(ui, Screen::Vault);
         });
+        self.show_screen(Screen::Vault);
         self.update_auto_lock_text();
         self.refresh_all();
         self.start_strength();

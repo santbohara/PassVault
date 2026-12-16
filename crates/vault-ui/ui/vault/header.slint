@@ -6,6 +6,10 @@ import { PvKey, VRule } from "../components/controls.slint";
 import { VaultUi, ViewMode } from "../state.slint";
 
 export component VaultHeader inherits Rectangle {
+    /// Whether the sidebar is showing, beside the list or floating over it.
+    in property <bool> sidebar-shown: true;
+    /// The handle for the sidebar was pressed.
+    callback toggle-sidebar;
     height: 56px;
     background: Theme.surface;
     public function focus-search() { search.focus-field(); search.select-field(); }
@@ -14,10 +18,21 @@ export component VaultHeader inherits Rectangle {
         padding-left: 16px;
         padding-right: 16px;
         spacing: 10px;
-        // The vault
+        // The vault. Its width matches the sidebar below it, so the search box starts where the list starts.
         HorizontalLayout {
             width: 212px;
             spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                PvIconButton {
+                    size: 32px;
+                    icon: "sidebar";
+                    label: root.sidebar-shown ? "Hide the sidebar" : "Show the sidebar";
+                    icon-size: 16px;
+                    active: root.sidebar-shown;
+                    clicked => { root.toggle-sidebar(); }
+                }
+            }
             VerticalLayout {
                 alignment: center;
                 Rectangle {

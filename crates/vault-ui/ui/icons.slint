@@ -84,6 +84,10 @@ export component Icon {
         line-width: root.size * 1.8 / 24; solid: root.solid; commands: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z"; }
     if root.name == "view-table": Stroke { width: root.size; height: root.size; ink: root.color;
         line-width: root.size * 1.8 / 24; solid: root.solid; commands: "M3 10h18M3 15h18M9 10v10"; }
+    if root.name == "sidebar": Stroke { width: root.size; height: root.size; ink: root.color;
+        line-width: root.size * 1.8 / 24; solid: root.solid; commands: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z"; }
+    if root.name == "sidebar": Stroke { width: root.size; height: root.size; ink: root.color;
+        line-width: root.size * 1.8 / 24; solid: root.solid; commands: "M9 4v16"; }
     if root.name == "activity": Stroke { width: root.size; height: root.size; ink: root.color;
         line-width: root.size * 1.8 / 24; solid: root.solid; commands: "M3 12h4l2-5 4 10 2-5h6"; }
     if root.name == "sliders": Stroke { width: root.size; height: root.size; ink: root.color;
@@ -184,5 +188,5 @@ export component Icon {
 
 // All icon names, for the icon sheet used in screenshot tests.
 export global IconNames {
-    out property <[string]> all: ["close", "chevron-down", "chevron-up", "chevron-right", "check", "plus", "minus", "eye", "eye-off", "dice", "paperclip", "refresh", "copy", "shield-check", "shield", "search", "view-list", "view-table", "activity", "sliders", "lock", "unlock", "list", "star", "clock", "alert", "info", "folder", "folder-open", "trash", "edit", "more", "key", "sun", "moon", "monitor", "globe", "file", "download", "external", "user", "tag", "arrow-up", "arrow-down", "restore", "tray", "clipboard"];
+    out property <[string]> all: ["close", "chevron-down", "chevron-up", "chevron-right", "check", "plus", "minus", "eye", "eye-off", "dice", "paperclip", "refresh", "copy", "shield-check", "shield", "search", "view-list", "view-table", "sidebar", "activity", "sliders", "lock", "unlock", "list", "star", "clock", "alert", "info", "folder", "folder-open", "trash", "edit", "more", "key", "sun", "moon", "monitor", "globe", "file", "download", "external", "user", "tag", "arrow-up", "arrow-down", "restore", "tray", "clipboard"];
 }

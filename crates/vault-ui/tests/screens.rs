@@ -50,8 +50,6 @@ fn recents() -> ModelRc<RecentVault> {
 fn welcome() {
     let (h, ui) = window(1280, 800);
     ui.global::<Shell>().set_screen(Screen::Welcome);
-    ui.global::<Gate>()
-        .set_kdf_note("Argon2id · 256 MiB".into());
     shot(&h, "welcome-light");
     ui.global::<Theme>().set_mode(2);
     shot(&h, "welcome-dark");
@@ -64,10 +62,9 @@ fn unlock() {
     let gate = ui.global::<Gate>();
     gate.set_recents(recents());
     gate.set_vault_name("Personal".into());
-    gate.set_vault_detail("~/Documents/Vaults · 12 entries · saved 15 Dec 2026".into());
+    gate.set_vault_detail("Opened 36 minutes ago".into());
     gate.set_vault_path("/home/alex/Documents/Vaults/personal.pvault".into());
-    gate.set_keyfile_label("Optional second factor · none selected".into());
-    gate.set_kdf_note("Argon2id · 256 MiB".into());
+    gate.set_keyfile_label("".into());
     shot(&h, "unlock-light");
     gate.set_error("Wrong password or key file, or the file is damaged.".into());
     ui.global::<Theme>().set_mode(2);
@@ -682,4 +679,200 @@ fn the_table_fills_a_wide_window_whatever_the_columns() {
             "the table stops short of the window edge with {shown:?}"
         );
     }
+}
+
+// ---- the window's sizes ------------------------------------------------------------------------------
+
+/// The unlock screen with everything on it (a vault, a key file line, an error) in a window this size.
+fn small_unlock(width: u32, height: u32, name: &str) {
+    let (h, ui) = window(width, height);
+    ui.global::<Shell>().set_screen(Screen::Unlock);
+    let gate = ui.global::<Gate>();
+    gate.set_recents(recents());
+    gate.set_vault_name("Personal".into());
+    gate.set_vault_detail("Opened 36 minutes ago".into());
+    gate.set_vault_path("/home/alex/Documents/Vaults/personal.pvault".into());
+    gate.set_keyfile_label("".into());
+    gate.set_error("Wrong password or key file, or the file is damaged.".into());
+    shot(&h, &format!("{name}-light"));
+    ui.global::<Theme>().set_mode(2);
+    shot(&h, &format!("{name}-dark"));
+}
+
+#[test]
+fn the_unlock_screen_fits_the_small_window() {
+    small_unlock(740, 560, "unlock-small");
+}
+
+#[test]
+fn the_unlock_screen_fits_the_smallest_window() {
+    // The least the window can be made while the unlock screen shows (`min-width` and `min-height`).
+    small_unlock(540, 540, "unlock-smallest");
+}
+
+#[test]
+fn the_welcome_screen_fits_the_small_window() {
+    let (h, ui) = window(740, 560);
+    ui.global::<Shell>().set_screen(Screen::Welcome);
+    shot(&h, "welcome-small");
+}
+
+#[test]
+fn the_window_asks_for_the_size_of_its_screen() {
+    let (_h, ui) = window(1280, 800);
+    let shell = ui.global::<Shell>();
+    // The sizes are what the interface asks for; the program resizes the window to them.
+    assert!(shell.get_small_width() >= shell.get_small_min_width());
+    assert!(shell.get_small_height() >= shell.get_small_min_height());
+    assert!(
+        shell.get_small_width() > shell.get_small_height(),
+        "the unlock window is meant to be wider than tall"
+    );
+    assert!(shell.get_small_width() < shell.get_full_width());
+    assert!(
+        shell.get_full_width() >= 760.0,
+        "too narrow for the header of the vault"
+    );
+}
+
+// ---- the sidebar --------------------------------------------------------------------------------------
+
+use slint::LogicalPosition;
+use slint::platform::{PointerEventButton, WindowEvent};
+
+fn click(h: &Headless, x: f32, y: f32) {
+    let position = LogicalPosition::new(x, y);
+    let window = h.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position,
+        button: PointerEventButton::Left,
+    });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position,
+        button: PointerEventButton::Left,
+    });
+    h.tick();
+}
+
+/// The handle for the sidebar: the first thing in the header, 16 px in and centred in its 56 px height.
+const HANDLE: (f32, f32) = (32.0, 28.0);
+
+#[test]
+fn a_wide_window_shows_the_sidebar_and_the_handle_folds_it() {
+    let (h, ui) = window(1280, 800);
+    open_vault(&ui, ViewMode::List, "e2");
+    let v = ui.global::<VaultUi>();
+    let docked = h.render();
+    docked.save_for_review("sidebar-wide-docked");
+    // The sidebar's background is the window's own; the list beside it is a different shade.
+    let in_sidebar = docked.at(120, 600);
+    let in_list = docked.at(236 + 150, 700);
+    assert_ne!(
+        in_sidebar, in_list,
+        "the sidebar and the list look the same"
+    );
+
+    click(&h, HANDLE.0, HANDLE.1);
+    assert!(
+        v.get_sidebar_folded(),
+        "the handle did not fold the sidebar"
+    );
+    assert!(!v.get_sidebar_drawer(), "a wide window has no drawer");
+    let folded = h.render();
+    folded.save_for_review("sidebar-wide-folded");
+    assert_ne!(
+        folded.at(120, 600),
+        in_sidebar,
+        "the sidebar is still there"
+    );
+
+    click(&h, HANDLE.0, HANDLE.1);
+    assert!(!v.get_sidebar_folded());
+    assert_eq!(h.render().at(120, 600), in_sidebar);
+}
+
+#[test]
+fn a_narrow_window_hides_the_sidebar_and_the_handle_opens_it_over_the_list() {
+    let (h, ui) = window(820, 640);
+    open_vault(&ui, ViewMode::List, "e2");
+    let v = ui.global::<VaultUi>();
+    let hidden = h.render();
+    hidden.save_for_review("sidebar-narrow-hidden");
+    assert!(!v.get_sidebar_drawer());
+
+    // The handle opens the drawer ...
+    click(&h, HANDLE.0, HANDLE.1);
+    assert!(v.get_sidebar_drawer());
+    let open = h.render();
+    open.save_for_review("sidebar-narrow-open");
+    assert_ne!(
+        open.at(120, 300),
+        hidden.at(120, 300),
+        "the drawer is not drawn"
+    );
+    // ... and a click on the dimmed part, to the right of it, closes it.
+    click(&h, 700.0, 400.0);
+    assert!(!v.get_sidebar_drawer());
+    // The same again, closing it with the handle.
+    click(&h, HANDLE.0, HANDLE.1);
+    assert!(v.get_sidebar_drawer());
+    click(&h, HANDLE.0, HANDLE.1);
+    assert!(!v.get_sidebar_drawer());
+    assert!(
+        !v.get_sidebar_folded(),
+        "the handle of a narrow window must not fold the wide layout"
+    );
+}
+
+#[test]
+fn choosing_something_in_the_drawer_closes_it() {
+    use std::{cell::RefCell, rc::Rc};
+    let (h, ui) = window(820, 640);
+    open_vault(&ui, ViewMode::List, "e2");
+    let v = ui.global::<VaultUi>();
+    let picked = Rc::new(RefCell::new(String::new()));
+    let p = Rc::clone(&picked);
+    v.on_nav_picked(move |id| *p.borrow_mut() = id.to_string());
+    click(&h, HANDLE.0, HANDLE.1);
+    assert!(v.get_sidebar_drawer());
+    let _ = h.render();
+    // "Favourites", the third row of the sidebar: below the header (56) and the LIBRARY heading.
+    let mut hit = false;
+    for y in (110_u16..200).step_by(6) {
+        click(&h, 100.0, f32::from(y));
+        if picked.borrow().as_str() == "fav" {
+            hit = true;
+            break;
+        }
+        if !v.get_sidebar_drawer() {
+            // A click on some other row closed it; open it again and carry on.
+            click(&h, HANDLE.0, HANDLE.1);
+        }
+    }
+    assert!(
+        hit,
+        "no click reached Favourites; got {:?}",
+        picked.borrow()
+    );
+    assert!(
+        !v.get_sidebar_drawer(),
+        "the drawer stayed open after a choice"
+    );
+}
+
+#[test]
+fn the_drawer_is_put_away_when_the_window_grows() {
+    let (mut h, ui) = window(820, 640);
+    open_vault(&ui, ViewMode::List, "e2");
+    let v = ui.global::<VaultUi>();
+    click(&h, HANDLE.0, HANDLE.1);
+    assert!(v.get_sidebar_drawer());
+    h.resize(1280, 800);
+    ui.window().set_size(slint::PhysicalSize::new(1280, 800));
+    let _ = h.render();
+    assert!(
+        !v.get_sidebar_drawer(),
+        "the drawer is still open in a wide window"
+    );
 }

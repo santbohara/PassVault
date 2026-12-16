@@ -192,6 +192,8 @@ pub struct App {
     pub(crate) poll_timer: Timer,
     pub(crate) strength_timer: Timer,
     pub(crate) kdf_time: Option<Duration>,
+    /// Resizes the window when the screen changes (small for unlock, full for the rest).
+    window: crate::window::Fitter,
 }
 
 impl App {
@@ -231,6 +233,7 @@ impl App {
             poll_timer: Timer::default(),
             strength_timer: Timer::default(),
             kdf_time: None,
+            window: crate::window::Fitter::default(),
         };
         app.initialise(damaged);
         app
@@ -273,6 +276,13 @@ impl App {
         }
     }
 
+    /// Changes the screen, and the size of the window with it.
+    pub(crate) fn show_screen(&mut self, s: Screen) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        ui.global::<Shell>().set_screen(s);
+        self.window.screen_changed(&ui, s);
+    }
+
     pub(crate) fn apply_theme(&self) {
         let mode = self.settings.theme.index();
         let (light, dark, accent) = (
@@ -286,6 +296,7 @@ impl App {
             t.set_light_style(light);
             t.set_dark_style(dark);
             t.set_accent_index(accent);
+            crate::window::sync_title_bar(ui);
         });
     }
 
@@ -597,12 +608,26 @@ pub fn install(app: &Rc<RefCell<App>>, ui: &AppWindow) {
     on!(ChangeMaster, on_close, |a| a.close_change_master());
 }
 
+/// A path as a person would write it. Windows gives some paths a `\\?\` prefix that its own programs
+/// never show (`\\?\C:\Users\Alex` is `C:\Users\Alex`, `\\?\UNC\host\share` is `\\host\share`).
+pub(crate) fn plain_path(path: &std::path::Path) -> std::path::PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        std::path::PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        std::path::PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
+}
+
 /// Helpers to build interface values.
 pub(crate) fn recent_detail(
     path: &std::path::Path,
     last_opened: Timestamp,
     now: Timestamp,
 ) -> String {
+    let path = plain_path(path);
     let folder = path.parent().map(|p| {
         let shown = p.display().to_string();
         match dirs::home_dir() {
@@ -655,10 +680,6 @@ pub(crate) fn recent_item(name: &str, path: &std::path::Path, detail: String) ->
         path: path.display().to_string().into(),
         detail: detail.into(),
     }
-}
-
-pub(crate) fn screen(ui: &AppWindow, s: Screen) {
-    ui.global::<Shell>().set_screen(s);
 }
 
 // Keep the compiler from warning about items only some builds use.
