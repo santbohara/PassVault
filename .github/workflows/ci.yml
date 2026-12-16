@@ -229,7 +229,7 @@ jobs:
       - run: echo "$HOME/.tools/bin" >> "$GITHUB_PATH"
       - name: Fuzz each target briefly
         run: |
-          for target in parse_header open_vault roundtrip payload_decode totp_uri kdbx_convert kdbx_import; do
+          for target in parse_header open_vault roundtrip payload_decode totp_uri kdbx_convert kdbx_import csv_import; do
             # Targets with seed files start from them; the first directory is where new finds are kept.
             seeds=""
             if [ -d "fuzz/seeds/$target" ]; then
