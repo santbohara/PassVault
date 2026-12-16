@@ -15,18 +15,9 @@ use crate::settings::Settings;
 /// # Errors
 /// A message if the window system cannot be started.
 pub fn run() -> Result<(), String> {
-    // Names the window "passvault" so the desktop can match it to `packaging/linux/passvault.desktop` and
-    // show that file's icon in the taskbar.
     slint::BackendSelector::new()
         .backend_name("winit".into())
-        .with_winit_window_attributes_hook(|attrs| {
-            use winit::platform::{wayland::WindowAttributesExtWayland, x11::WindowAttributesExtX11};
-            WindowAttributesExtX11::with_name(
-                WindowAttributesExtWayland::with_name(attrs, "passvault", "passvault"),
-                "passvault",
-                "passvault",
-            )
-        })
+        .with_winit_window_attributes_hook(name_window)
         .select()
         .map_err(|e| format!("cannot start the window system: {e}"))?;
     let ui = AppWindow::new().map_err(|e| format!("cannot open the window: {e}"))?;
@@ -105,6 +96,25 @@ pub fn run() -> Result<(), String> {
     let result = slint::run_event_loop_until_quit().map_err(|e| e.to_string());
     app.borrow_mut().shutdown();
     result
+}
+
+/// Names the window "passvault" so the desktop can match it to `packaging/linux/passvault.desktop` and
+/// show that file's icon in the taskbar. Only the Linux window systems (Wayland and X11) have such a
+/// name; winit does not even compile their extension traits on Windows or macOS.
+#[cfg(all(unix, not(target_vendor = "apple")))]
+fn name_window(attrs: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+    use winit::platform::{wayland::WindowAttributesExtWayland, x11::WindowAttributesExtX11};
+    WindowAttributesExtX11::with_name(
+        WindowAttributesExtWayland::with_name(attrs, "passvault", "passvault"),
+        "passvault",
+        "passvault",
+    )
+}
+
+/// Windows and macOS take the window's identity from the program itself, so there is nothing to set.
+#[cfg(not(all(unix, not(target_vendor = "apple"))))]
+fn name_window(attrs: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+    attrs
 }
 
 fn wire_tray(app: &Rc<RefCell<App>>, ui: &AppWindow, tray: &Rc<AppTray>) {
