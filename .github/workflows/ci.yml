@@ -60,6 +60,55 @@ jobs:
       - name: Self-test of the release binary
         run: cargo run --release --locked -p pvault-cli -- selftest
 
+  # Builds the desktop app the way a release does (optimised, linked with LTO) and keeps the programs
+  # for a week, so a build can be tried without cutting a tag: open the Actions tab, pick a run of this
+  # workflow (or start one with "Run workflow") and download `passvault-ci-<system>` at the bottom.
+  # These files are test builds: unsigned, not attested, not for distribution. Real releases come
+  # only from release.yml. Skipped on pull requests because the optimised build is slow on three systems.
+  gui-build:
+    name: desktop app build (${{ matrix.name }})
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, runner: windows-latest, ext: ".exe" }
+          - { name: linux-x64, runner: ubuntu-22.04, ext: "" }
+          - { name: macos-arm64, runner: macos-latest, ext: "" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/registry
+          key: registry-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: registry-${{ runner.os }}-
+      - name: Build the desktop app and the command line tool
+        run: cargo build --release --locked -p vault-app -p pvault-cli
+      - name: Self-test of the command line tool
+        shell: bash
+        run: target/release/pvault${{ matrix.ext }} selftest
+      - name: Report binary sizes
+        shell: bash
+        run: |
+          for f in passvault pvault; do
+            size="$(wc -c < "target/release/${f}${{ matrix.ext }}" | tr -d ' ')"
+            echo "${f}${{ matrix.ext }}: ${size} bytes"
+            echo "- \`${f}${{ matrix.ext }}\` (${{ matrix.name }}): $((size / 1024)) KiB" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: passvault-ci-${{ matrix.name }}
+          path: |
+            target/release/passvault${{ matrix.ext }}
+            target/release/pvault${{ matrix.ext }}
+          retention-days: 7
+          if-no-files-found: error
+
   supply-chain:
     name: dependency policy + advisories
     runs-on: ubuntu-latest

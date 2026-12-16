@@ -44,9 +44,13 @@ Commit identity used so far: the GitHub noreply address.
 3. **Policy checks.** Add `[graph] targets` to `deny.toml` so wasm-only crates are
    not flagged, then run `cargo deny check` and `cargo audit` with the Slint tree.
    Check the fuzz crate still builds.
-4. **CI and release.** Build the `passvault` GUI binary in the release matrix
-   (ci.yml, release.yml, RELEASING.md), and ship the desktop file and icon from `packaging/linux/`. Optional: xvfb run plus a check that no
-   internet socket is opened. Do not push a tag without asking.
+4. **CI and release.** Written, not yet run on GitHub. `release.yml` now builds `passvault` and `pvault`
+   in every archive (Linux archives also carry the desktop file and icon), and `ci.yml` has a `gui-build`
+   job that builds both on Windows, Linux and macOS for pushes to `main` and "Run workflow", keeping them as
+   `passvault-ci-<system>` artifacts for 7 days (see `RELEASING.md`). To do: push, watch the first run and
+   fix what it shows. Left over: the Windows `.exe` has no embedded icon, macOS ships a bare program (no
+   `.app`), and the app is never started on a runner. Optional: xvfb run plus a check that no internet
+   socket is opened. Do not push a tag without asking.
 5. **Docs.** README, CHANGELOG (M2 under Unreleased), PLAN.md status,
    THREAT_MODEL.md (D-Bus on Linux, secrets typed into the UI stay in memory,
    clipboard), THIRD_PARTY_NOTICES.md (Inter and JetBrains Mono under OFL, Lucide

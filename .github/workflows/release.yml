@@ -89,11 +89,13 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { name: windows-x64, runner: windows-latest, exe: pvault.exe }
+          # `ext` is the executable suffix: both `passvault` (the desktop app) and `pvault` (the command
+          # line tool) are built and shipped in every archive.
+          - { name: windows-x64, runner: windows-latest, ext: ".exe" }
           # Oldest supported Ubuntu, so the binary runs on older glibc.
-          - { name: linux-x64, runner: ubuntu-22.04, exe: pvault }
-          - { name: linux-arm64, runner: ubuntu-22.04-arm, exe: pvault }
-          - { name: macos-arm64, runner: macos-latest, exe: pvault }
+          - { name: linux-x64, runner: ubuntu-22.04, ext: "" }
+          - { name: linux-arm64, runner: ubuntu-22.04-arm, ext: "" }
+          - { name: macos-arm64, runner: macos-latest, ext: "" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,12 +105,23 @@ jobs:
 
       # No dependency or build cache here on purpose: a poisoned cache must not be able to
       # influence a release binary.
-      - name: Build
-        run: cargo build --release --locked -p pvault-cli
+      - name: Build the desktop app and the command line tool
+        run: cargo build --release --locked -p vault-app -p pvault-cli
 
-      - name: Smoke test the binary that will be shipped
+      # The desktop app needs a window system, so it cannot be started on a build machine. Its tests
+      # (which draw into memory) ran in the verify job; the command line tool shares the same core.
+      - name: Smoke test the command line tool that will be shipped
         shell: bash
-        run: target/release/${{ matrix.exe }} selftest
+        run: target/release/pvault${{ matrix.ext }} selftest
+
+      - name: Report binary sizes
+        shell: bash
+        run: |
+          for f in passvault pvault; do
+            size="$(wc -c < "target/release/${f}${{ matrix.ext }}" | tr -d ' ')"
+            echo "${f}${{ matrix.ext }}: ${size} bytes"
+            echo "- \`${f}${{ matrix.ext }}\` (${{ matrix.name }}): $((size / 1024)) KiB" >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Package (Linux, macOS)
         if: runner.os != 'Windows'
@@ -118,7 +131,11 @@ jobs:
         run: |
           name="passvault-${TAG}-${{ matrix.name }}"
           mkdir -p "stage/${name}" dist
-          cp target/release/${{ matrix.exe }} LICENSE README.md "stage/${name}/"
+          cp target/release/passvault target/release/pvault LICENSE README.md "stage/${name}/"
+          # The desktop entry and icon let a Linux desktop show PassVault in its menu and taskbar.
+          if [ "${RUNNER_OS}" = "Linux" ]; then
+            cp packaging/linux/passvault.desktop packaging/linux/passvault.png "stage/${name}/"
+          fi
           tar -C stage -czf "dist/${name}.tar.gz" "${name}"
 
       - name: Package (Windows)
@@ -129,7 +146,7 @@ jobs:
         run: |
           $name = "passvault-$env:TAG-${{ matrix.name }}"
           New-Item -ItemType Directory -Force -Path "stage/$name", "dist" | Out-Null
-          Copy-Item "target/release/${{ matrix.exe }}", "LICENSE", "README.md" -Destination "stage/$name/"
+          Copy-Item "target/release/passvault.exe", "target/release/pvault.exe", "LICENSE", "README.md" -Destination "stage/$name/"
           Compress-Archive -Path "stage/$name" -DestinationPath "dist/$name.zip"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

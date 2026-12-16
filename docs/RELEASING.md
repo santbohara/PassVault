@@ -28,12 +28,31 @@ Tags containing a hyphen (`v0.5.0-rc.1`, `v0.2.0-beta.1`) are published as **pre
 | Stage | What happens | Fails the release if... |
 |---|---|---|
 | **verify** | Checks the tag equals the version in `Cargo.toml`; runs fmt, clippy, tests, `cargo deny`, `cargo audit`; extracts notes from `CHANGELOG.md`. | the tag and version differ, a check fails, or the notes are missing |
-| **build** | `cargo build --release --locked` for Windows x64, Linux x64, Linux arm64 and macOS arm64; packages each (`.zip` on Windows, `.tar.gz` elsewhere); runs `selftest` on the freshly built binary. | a build fails or the smoke test fails |
+| **build** | `cargo build --release --locked` of the desktop app (`passvault`) and the command line tool (`pvault`) for Windows x64, Linux x64, Linux arm64 and macOS arm64; prints the binary sizes; packages each (`.zip` on Windows, `.tar.gz` elsewhere); runs `selftest` on the freshly built `pvault`. | a build fails or the smoke test fails |
 | **publish** | Writes `SHA256SUMS`, creates build-provenance attestations, creates the GitHub Release with the files and notes. | any earlier stage failed (nothing is published) |
 
 Only first-party GitHub actions (`actions/*`) are used, each pinned to a commit SHA. The release is
 created with the `gh` CLI that is preinstalled on GitHub's runners; there is no third-party release
 action in the chain.
+
+## What is in each archive
+
+| Archive | Contents |
+|---|---|
+| `passvault-vX.Y.Z-windows-x64.zip` | `passvault.exe` (the app), `pvault.exe` (command line), `LICENSE`, `README.md` |
+| `passvault-vX.Y.Z-linux-x64.tar.gz`, `…-linux-arm64.tar.gz` | `passvault`, `pvault`, `LICENSE`, `README.md`, plus `passvault.desktop` and `passvault.png` for the desktop menu and taskbar |
+| `passvault-vX.Y.Z-macos-arm64.tar.gz` | `passvault`, `pvault`, `LICENSE`, `README.md` (a plain program, not yet an `.app` bundle) |
+
+On Linux the desktop file expects `passvault` on the `PATH`. To install for one user: copy the program
+to `~/.local/bin/`, `passvault.desktop` to `~/.local/share/applications/` and `passvault.png` to
+`~/.local/share/icons/hicolor/256x256/apps/`.
+
+## Trying a build without a tag
+
+The **CI** workflow (`ci.yml`) builds the same two programs on Windows, Linux and macOS for every push to
+`main`, and on demand: open the repository's **Actions** tab, choose **CI**, press **Run workflow**, and
+download the `passvault-ci-<system>` file at the bottom of the finished run. These are test builds,
+kept for 7 days: unsigned, no checksums, no attestation. Share only files from a real release.
 
 ## Verifying a download
 
