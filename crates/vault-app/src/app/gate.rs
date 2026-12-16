@@ -6,11 +6,11 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use slint::ComponentHandle as _;
+use slint::{ComponentHandle as _, ModelRc, VecModel};
 use vault_core::{Credentials, Session, Vault};
-use vault_import::{KdbxKey, import_kdbx};
+use vault_import::{CsvField, CsvTable, KdbxKey, MAX_CSV_LEN, import_kdbx};
 use vault_store::{Options, VaultFile};
-use vault_ui::{Create, Gate, Picker, Preset, Screen};
+use vault_ui::{Choice, Create, CsvColumn, Gate, Picker, Preset, Screen};
 use zeroize::Zeroizing;
 
 use super::{App, Outcome, Prompt, picker_item, recent_detail, recent_item};
@@ -43,8 +43,29 @@ pub(crate) struct GateState {
     pub(crate) keyfile: Option<KeyFile>,
 }
 
+/// What the import form reads.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ImportFormat {
+    #[default]
+    KeePass,
+    Csv,
+}
+
+/// A chosen CSV file and what each of its columns will become. The file's text is not kept: it is read
+/// again, and wiped again, when the import runs.
+pub(crate) struct CsvChoice {
+    pub(crate) path: PathBuf,
+    pub(crate) headers: Vec<String>,
+    /// What to show for each column; dots for columns that look like secrets.
+    pub(crate) samples: Vec<String>,
+    pub(crate) mapping: Vec<CsvField>,
+    pub(crate) rows: usize,
+}
+
 pub(crate) struct CreateForm {
     pub(crate) importing: bool,
+    pub(crate) format: ImportFormat,
+    pub(crate) csv: Option<CsvChoice>,
     pub(crate) location: Option<PathBuf>,
     pub(crate) keyfile: Option<KeyFile>,
     pub(crate) preset: usize,
@@ -59,6 +80,8 @@ impl Default for CreateForm {
     fn default() -> Self {
         Self {
             importing: false,
+            format: ImportFormat::KeePass,
+            csv: None,
             location: None,
             keyfile: None,
             preset: 1,
@@ -87,6 +110,7 @@ pub(crate) enum PickerFor {
     GenerateKeyfile(KeyfileFor),
     ImportSource,
     ImportKeyfile,
+    ImportCsv,
     ChangeKeyfile,
 }
 
@@ -361,6 +385,22 @@ impl App {
             c.set_error("".into());
             c.set_source_label("No file chosen".into());
             c.set_source_keyfile_label("None".into());
+            c.set_format(0);
+            c.set_csv_label("No file chosen".into());
+            c.set_csv_summary("".into());
+            c.set_csv_columns(ModelRc::new(VecModel::from(Vec::<CsvColumn>::new())));
+            c.set_csv_fields(ModelRc::new(VecModel::from(
+                CsvField::ALL
+                    .iter()
+                    .enumerate()
+                    .map(|(i, f)| Choice {
+                        id: i.to_string().into(),
+                        label: f.label().into(),
+                        path: f.label().into(),
+                        depth: 0,
+                    })
+                    .collect::<Vec<_>>(),
+            )));
         });
         self.show_screen(Screen::Create);
         self.refresh_presets();
@@ -467,11 +507,24 @@ impl App {
             return self.create_error("Choose where to save the vault.");
         }
         if self.create.importing {
-            if self.create.source.is_none() {
-                return self.create_error("Choose the KeePass file to import.");
-            }
-            if source_password.is_empty() && self.create.source_keyfile.is_none() {
-                return self.create_error("Enter the KeePass password, or choose its key file.");
+            match self.create.format {
+                ImportFormat::KeePass => {
+                    if self.create.source.is_none() {
+                        return self.create_error("Choose the KeePass file to import.");
+                    }
+                    if source_password.is_empty() && self.create.source_keyfile.is_none() {
+                        return self
+                            .create_error("Enter the KeePass password, or choose its key file.");
+                    }
+                }
+                ImportFormat::Csv => {
+                    let Some(csv) = &self.create.csv else {
+                        return self.create_error("Choose the CSV file to import.");
+                    };
+                    if csv.mapping.iter().all(|f| *f == CsvField::Skip) {
+                        return self.create_error("Choose at least one column to import.");
+                    }
+                }
             }
         }
         if password.is_empty() && self.create.keyfile.is_none() {
@@ -518,14 +571,13 @@ impl App {
             return;
         };
         let keyfile = self.create.keyfile.as_ref().map(|k| k.bytes.clone());
-        let source = self.create.source.clone().filter(|_| self.create.importing);
-        let source_keyfile = self.create.source_keyfile.as_ref().map(|k| k.bytes.clone());
+        let source = self.import_source(source_password);
         let name = name.to_owned();
         let now = self.now();
-        let busy = if source.is_some() {
-            "Importing and encrypting…"
-        } else {
+        let busy = if matches!(source, Source::Empty) {
             "Creating your vault…"
+        } else {
+            "Importing and encrypting…"
         };
         self.run_job(busy, move || {
             let result = build_vault(
@@ -535,9 +587,7 @@ impl App {
                 keyfile.as_ref(),
                 params,
                 now,
-                source.as_deref(),
-                &source_password,
-                source_keyfile.as_ref(),
+                &source,
             );
             Outcome::Created {
                 path,
@@ -596,6 +646,7 @@ impl App {
         let show = match purpose {
             PickerFor::OpenVault | PickerFor::CreateLocation => Show::Vaults,
             PickerFor::ImportSource => Show::KeePass,
+            PickerFor::ImportCsv => Show::Csv,
             _ => Show::Anything,
         };
         let browser = Browser::new(&self.start_folder(), show);
@@ -605,6 +656,7 @@ impl App {
                 ("Choose a key file", "Use this file", String::new())
             }
             PickerFor::ImportSource => ("Choose the KeePass database", "Choose", String::new()),
+            PickerFor::ImportCsv => ("Choose the CSV file", "Choose", String::new()),
             PickerFor::ImportKeyfile => (
                 "Choose the KeePass key file",
                 "Use this file",
@@ -769,6 +821,10 @@ impl App {
                 }
                 Err(e) => self.create_error(&e),
             },
+            PickerFor::ImportCsv => match read_csv(path) {
+                Ok(table) => self.set_csv_choice(path, &table),
+                Err(e) => self.create_error(&e),
+            },
             PickerFor::ChangeKeyfile => self.picked_change_keyfile(read_keyfile(path)),
             PickerFor::GenerateKeyfile(target) => match write_new_keyfile(path) {
                 Ok(bytes) => {
@@ -818,6 +874,153 @@ impl App {
     pub(crate) fn pick_import_keyfile(&mut self) {
         self.open_picker(PickerFor::ImportKeyfile);
     }
+    pub(crate) fn pick_import_csv(&mut self) {
+        self.open_picker(PickerFor::ImportCsv);
+    }
+
+    /// Switches the import form between a KeePass database (0) and a CSV file (1).
+    pub(crate) fn choose_import_format(&mut self, format: i32) {
+        self.create.format = if format == 1 {
+            ImportFormat::Csv
+        } else {
+            ImportFormat::KeePass
+        };
+        self.create_error("");
+        let shown = i32::from(self.create.format == ImportFormat::Csv);
+        self.with_ui(|ui| ui.global::<Create>().set_format(shown));
+    }
+
+    pub(crate) fn clear_import_keyfile(&mut self) {
+        self.create.source_keyfile = None;
+        self.create_error("");
+        self.with_ui(|ui| {
+            ui.global::<Create>()
+                .set_source_keyfile_label("None".into());
+        });
+    }
+
+    /// The person chose what a column of the CSV file holds.
+    pub(crate) fn choose_csv_field(&mut self, column: i32, field: i32) {
+        let (Ok(column), Ok(field)) = (usize::try_from(column), usize::try_from(field)) else {
+            return;
+        };
+        let Some(&chosen) = CsvField::ALL.get(field) else {
+            return;
+        };
+        let Some(csv) = self.create.csv.as_mut() else {
+            return;
+        };
+        if column >= csv.mapping.len() {
+            return;
+        }
+        if chosen.is_single() {
+            // An entry has only one of these, so the column that had it keeps its values as a custom
+            // field instead.
+            for (other, current) in csv.mapping.iter_mut().enumerate() {
+                if other != column && *current == chosen {
+                    *current = CsvField::Custom;
+                }
+            }
+        }
+        if let Some(slot) = csv.mapping.get_mut(column) {
+            *slot = chosen;
+        }
+        self.create_error("");
+        self.show_csv();
+    }
+
+    /// Remembers a CSV file that was read, with the columns the reader guessed, and shows them.
+    fn set_csv_choice(&mut self, path: &Path, table: &CsvTable) {
+        let mapping = table.guess_mapping();
+        let samples = (0..table.columns())
+            .map(|column| {
+                let sample = table.sample(column);
+                if sample.is_empty() {
+                    String::new()
+                } else if matches!(
+                    mapping.get(column),
+                    Some(CsvField::Password | CsvField::Totp)
+                ) {
+                    "••••••••".to_owned()
+                } else {
+                    shorten(sample, 40)
+                }
+            })
+            .collect();
+        self.create.csv = Some(CsvChoice {
+            path: path.to_path_buf(),
+            headers: table.headers().into_iter().map(str::to_owned).collect(),
+            samples,
+            mapping,
+            rows: table.rows(),
+        });
+        self.create_error("");
+        self.show_csv();
+    }
+
+    /// Puts the chosen CSV file and its columns on the form.
+    fn show_csv(&self) {
+        let Some(csv) = &self.create.csv else { return };
+        let columns: Vec<CsvColumn> = csv
+            .headers
+            .iter()
+            .zip(&csv.samples)
+            .zip(&csv.mapping)
+            .map(|((header, sample), field)| CsvColumn {
+                header: header.as_str().into(),
+                sample: sample.as_str().into(),
+                field: CsvField::ALL
+                    .iter()
+                    .position(|f| f == field)
+                    .and_then(|i| i32::try_from(i).ok())
+                    .unwrap_or(0),
+            })
+            .collect();
+        let name = csv
+            .path
+            .file_name()
+            .map_or_default(|n| n.to_string_lossy().into_owned());
+        let summary = format!(
+            "{} and {}. Each row becomes one entry. Change a column if it was guessed wrong.",
+            counted(csv.rows, "row", "rows"),
+            counted(csv.headers.len(), "column", "columns"),
+        );
+        self.with_ui(|ui| {
+            let c = ui.global::<Create>();
+            c.set_csv_label(name.into());
+            c.set_csv_summary(summary.into());
+            c.set_csv_columns(ModelRc::new(VecModel::from(columns)));
+        });
+    }
+
+    /// Where the new vault's entries come from, as chosen on the form.
+    fn import_source(&self, source_password: Zeroizing<String>) -> Source {
+        if !self.create.importing {
+            return Source::Empty;
+        }
+        match self.create.format {
+            ImportFormat::KeePass => {
+                self.create
+                    .source
+                    .as_ref()
+                    .map_or(Source::Empty, |path| Source::KeePass {
+                        path: path.clone(),
+                        password: source_password,
+                        keyfile: self.create.source_keyfile.as_ref().map(|k| k.bytes.clone()),
+                    })
+            }
+            ImportFormat::Csv => {
+                self.create
+                    .csv
+                    .as_ref()
+                    .map_or(Source::Empty, |csv| Source::Csv {
+                        path: csv.path.clone(),
+                        mapping: csv.mapping.clone(),
+                    })
+            }
+        }
+    }
+
     pub(crate) fn pick_change_keyfile(&mut self) {
         self.open_picker(PickerFor::ChangeKeyfile);
     }
@@ -826,8 +1029,70 @@ impl App {
     }
 }
 
-/// Builds and writes a new vault (empty, or converted from a KeePass database). Runs on a worker thread.
-#[allow(clippy::too_many_arguments)] // one call site; a struct would only rename the arguments
+/// Where the entries of a new vault come from.
+enum Source {
+    /// Nowhere: an empty vault.
+    Empty,
+    /// A KeePass database, opened with a password and/or a key file.
+    KeePass {
+        path: PathBuf,
+        password: Zeroizing<String>,
+        keyfile: Option<Zeroizing<Vec<u8>>>,
+    },
+    /// A CSV file, with what each of its columns holds.
+    Csv {
+        path: PathBuf,
+        mapping: Vec<CsvField>,
+    },
+}
+
+/// Reads a CSV file. Its text is wiped from memory when the table is dropped.
+fn read_csv(path: &Path) -> Result<CsvTable, String> {
+    let meta = fs::metadata(path).map_err(|e| format!("Cannot read that file: {e}"))?;
+    if !meta.is_file() {
+        return Err("That is not a file.".to_owned());
+    }
+    if meta.len() > MAX_CSV_LEN as u64 {
+        return Err("That file is too large to be a password export.".to_owned());
+    }
+    let bytes = Zeroizing::new(fs::read(path).map_err(|e| format!("Cannot read that file: {e}"))?);
+    CsvTable::parse(&bytes).map_err(|e| e.to_string())
+}
+
+/// A KeePass import error, with a hint when the likely cause is the key file.
+fn kdbx_error(error: &vault_import::Error, has_keyfile: bool) -> String {
+    let text = error.to_string();
+    if !matches!(error, vault_import::Error::WrongKey) {
+        text
+    } else if has_keyfile {
+        format!(
+            "{text}. If your KeePass database opens with a password alone, remove the key file."
+        )
+    } else {
+        format!("{text}. If your KeePass database also uses a key file, choose it.")
+    }
+}
+
+/// At most `max` characters of `text`, on one line.
+fn shorten(text: &str, max: usize) -> String {
+    let mut out: String = text
+        .chars()
+        .take(max)
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    if text.chars().nth(max).is_some() {
+        out.push('…');
+    }
+    out
+}
+
+/// "1 row", "3 rows".
+fn counted(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// Builds and writes a new vault (empty, or converted from a KeePass database or a CSV file). Runs on a
+/// worker thread.
 fn build_vault(
     name: &str,
     path: &Path,
@@ -835,20 +1100,36 @@ fn build_vault(
     keyfile: Option<&Zeroizing<Vec<u8>>>,
     params: vault_core::kdf::KdfParams,
     now: vault_core::Timestamp,
-    source: Option<&Path>,
-    source_password: &str,
-    source_keyfile: Option<&Zeroizing<Vec<u8>>>,
+    source: &Source,
 ) -> Result<(VaultFile, Session, Option<String>), String> {
-    let (mut vault, report) = if let Some(source) = source {
-        let bytes = fs::read(source).map_err(|e| format!("Cannot read the KeePass file: {e}"))?;
-        let key = KdbxKey {
-            password: (!source_password.is_empty()).then_some(source_password),
-            keyfile: source_keyfile.map(|k| k.as_slice()),
-        };
-        let imported = import_kdbx(&bytes, &key, now).map_err(|e| e.to_string())?;
-        (imported.vault, Some(imported.report.to_string()))
-    } else {
-        (Vault::new(name, now).map_err(|e| e.to_string())?, None)
+    let (mut vault, report) = match source {
+        Source::Empty => (Vault::new(name, now).map_err(|e| e.to_string())?, None),
+        Source::KeePass {
+            path: from,
+            password: source_password,
+            keyfile: source_keyfile,
+        } => {
+            let bytes = fs::read(from).map_err(|e| format!("Cannot read the KeePass file: {e}"))?;
+            let key = KdbxKey {
+                password: (!source_password.is_empty()).then_some(source_password.as_str()),
+                keyfile: source_keyfile.as_ref().map(|k| k.as_slice()),
+            };
+            let imported = import_kdbx(&bytes, &key, now)
+                .map_err(|e| kdbx_error(&e, source_keyfile.is_some()))?;
+            (imported.vault, Some(imported.report.to_string()))
+        }
+        Source::Csv {
+            path: from,
+            mapping,
+        } => {
+            let table = read_csv(from)?;
+            let imported = table.import(mapping, now).map_err(|e| e.to_string())?;
+            let report = format!(
+                "{}\nYour CSV file still holds every password in plain text. Delete it, and empty the trash.",
+                imported.report
+            );
+            (imported.vault, Some(report))
+        }
     };
     vault.set_name(name, now).map_err(|e| e.to_string())?;
     let credentials = Credentials::new(password, keyfile.map(|k| k.as_slice()));

@@ -169,7 +169,7 @@ fn unix(time: Option<NaiveDateTime>) -> Option<Timestamp> {
 }
 
 /// Shortens `text` to at most `max_bytes`, never cutting a character in half.
-fn truncate(text: &str, max_bytes: usize) -> String {
+pub(crate) fn truncate(text: &str, max_bytes: usize) -> String {
     if text.len() <= max_bytes {
         return text.to_owned();
     }
@@ -352,7 +352,16 @@ fn tray_totp(map: &HashMap<String, Value<String>>) -> Option<Totp> {
 
 /// Brings tags within PassVault's rules: trimmed, not empty, not too long, no repeats, not too many.
 fn clean_tags(tags: &[String], report: &mut ImportReport) -> Vec<String> {
+    let (cleaned, adjusted) = clean_tags_counted(tags);
+    report.tags_adjusted += adjusted;
+    cleaned
+}
+
+/// [`clean_tags`] for callers with their own report: the tags that fit, and how many had to be changed
+/// or dropped.
+pub(crate) fn clean_tags_counted(tags: &[String]) -> (Vec<String>, usize) {
     let mut cleaned: Vec<String> = Vec::new();
+    let mut adjusted = 0;
     for tag in tags {
         let tag = tag.trim();
         if tag.is_empty() {
@@ -360,19 +369,19 @@ fn clean_tags(tags: &[String], report: &mut ImportReport) -> Vec<String> {
         }
         let short = truncate(tag, MAX_TAG_LEN);
         if short.len() != tag.len() {
-            report.tags_adjusted += 1;
+            adjusted += 1;
         }
         if cleaned
             .iter()
             .any(|existing| existing.to_lowercase() == short.to_lowercase())
             || cleaned.len() >= MAX_TAGS
         {
-            report.tags_adjusted += 1;
+            adjusted += 1;
             continue;
         }
         cleaned.push(short);
     }
-    cleaned
+    (cleaned, adjusted)
 }
 
 /// Converts the fields of one state of an entry (the current one, or one from its history).

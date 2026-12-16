@@ -17,6 +17,8 @@ pub enum Show {
     Vaults,
     /// KeePass databases (`.kdbx`).
     KeePass,
+    /// Spreadsheet-style text files (`.csv`, `.tsv`, `.txt`).
+    Csv,
     /// Everything (key files can have any name).
     Anything,
 }
@@ -29,6 +31,9 @@ impl Show {
             Self::KeePass => std::path::Path::new(&lower)
                 .extension()
                 .is_some_and(|e| e == "kdbx"),
+            Self::Csv => std::path::Path::new(&lower)
+                .extension()
+                .is_some_and(|e| e == "csv" || e == "tsv" || e == "txt"),
             Self::Anything => true,
         }
     }
@@ -39,6 +44,7 @@ impl Show {
         match self {
             Self::Vaults => "Showing PassVault files (.pvault).",
             Self::KeePass => "Showing KeePass databases (.kdbx).",
+            Self::Csv => "Showing CSV files (.csv, .tsv, .txt).",
             Self::Anything => "Showing all files.",
         }
     }

@@ -8,6 +8,9 @@ allow-indexing-slicing-in-tests = true
 doc-valid-idents = [
     "PassVault",
     "KeePass",
+    "KeePassXC",
+    "LastPass",
+    "1Password",
     "KDBX",
     "XChaCha20",
     "ChaCha20",

@@ -1,6 +1,6 @@
 [package]
 name = "vault-import"
-description = "Imports KeePass (KDBX 3 and 4) databases into PassVault."
+description = "Imports KeePass (KDBX 3 and 4) databases and CSV files into PassVault."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -19,3 +19,5 @@ keepass = { version = "0.18", default-features = false }
 chrono = { version = "0.4", default-features = false }
 sha2 = "0.11"
 thiserror = "2"
+# Wipes the text of a CSV file (which holds passwords in the clear) when it is no longer needed.
+zeroize = "1.9"

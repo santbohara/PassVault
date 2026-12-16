@@ -48,6 +48,14 @@ Be honest about these; no local password manager can fix them.
   only import files you trust. A KDBX 3 file whose header was damaged and which carries no header
   checksum cannot be verified at all (the format has no other protection); the import reports this
   instead of implying that the passwords were double-checked.
+- **Importing a CSV file** (`vault-import`) means a file that holds every password in plain text exists
+  on your disk, made by you or another program before PassVault is involved. PassVault only reads it and
+  tells you to delete it afterwards; it does not delete or overwrite it, because that cannot be done
+  reliably on an SSD, a journaling file system or a synchronised or backed-up folder. The reader is its
+  own small parser with fixed limits (64 MiB, 200,000 rows, 256 columns) and is fuzzed. The text of the
+  file is wiped from memory when the import is done, on a best-effort basis like other secrets. The
+  preview of the columns never shows a column that is guessed to be a password or a one-time code, but
+  it does show the first value of the others, so do not share your screen while choosing the columns.
 - `vault-core` does not lock memory pages; a swap file or hibernation image may contain secrets unless
   the OS encrypts them. Full-disk encryption is recommended.
 - The file format is not key-committing (see `docs/FORMAT.md`, section 7); this is not exploitable for a

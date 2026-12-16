@@ -39,9 +39,9 @@ On Linux the window needs X11 (with `libxkbcommon-x11`) or Wayland.
 | `crates/vault-app` and `crates/vault-ui` | The desktop application `passvault`: create, open and import vaults, a list or table of entries with sortable, resizable columns, search, one-time codes, the generator, locking, the tray icon and the settings. The screens are written in [Slint](https://slint.dev); the program's decisions live in `vault-app`. |
 | `crates/vault-core` | File format, key derivation, encryption; the vault model (groups, entries, history, attachments, recycle bin); password and passphrase generator; one-time codes (TOTP); search. No file or network access. |
 | `crates/vault-store` | Reading and writing vault files safely: atomic saves, single-writer lock, detection of outside changes, rolling backups. |
-| `crates/vault-import` | Imports KeePass 2 databases (KDBX 3 and 4), including key files, history, attachments and the recycle bin. |
+| `crates/vault-import` | Imports KeePass 2 databases (KDBX 3 and 4), including key files, history, attachments and the recycle bin, and CSV files (the exports of Chrome, Edge, Firefox, Bitwarden, LastPass, 1Password, KeePass and KeePassXC, or any CSV once you say what the columns are). |
 | `crates/pvault-cli` | The `pvault` command: `gen`, `new`, `verify`, `list`, `show`, `totp`, `add`, `import-kdbx`, `inspect`, `selftest`. |
-| `fuzz/` | `cargo-fuzz` targets for the parsers, the decryptor, the payload decoder and the KeePass importer. |
+| `fuzz/` | `cargo-fuzz` targets for the parsers, the decryptor, the payload decoder and the KeePass and CSV importers. |
 | CI / releases | Linux, Windows and macOS builds; tag-triggered, checksummed, attested releases. |
 
 ### Try the command-line tool

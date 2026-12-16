@@ -1,6 +1,6 @@
 //! Errors for `vault-import`.
 
-/// Everything that can go wrong while importing a KeePass database.
+/// Everything that can go wrong while importing a KeePass database or a CSV file.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
@@ -35,6 +35,21 @@ pub enum Error {
     /// The key was accepted but the contents could not be read.
     #[error("the database could not be read: {0}")]
     Damaged(String),
+    /// The file is not UTF-8 text, which is what a CSV file has to be.
+    #[error("this file is not UTF-8 text; export or save it as \"CSV UTF-8\" and choose it again")]
+    NotText,
+    /// The text is not a CSV file PassVault can read.
+    #[error("this is not a CSV file PassVault can read: {0}")]
+    NotCsv(&'static str),
+    /// The CSV file has a header but no entries.
+    #[error("the file has no rows to import")]
+    EmptyCsv,
+    /// The CSV file has more rows or columns than PassVault will read.
+    #[error("the file has too many rows or columns to import")]
+    TooMany,
+    /// Every column was set to "Skip", so there is nothing to import.
+    #[error("choose at least one column to import")]
+    NothingChosen,
     /// The imported data does not fit PassVault's rules.
     #[error(transparent)]
     Core(#[from] vault_core::Error),

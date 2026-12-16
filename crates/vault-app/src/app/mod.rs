@@ -523,6 +523,13 @@ pub fn install(app: &Rc<RefCell<App>>, ui: &AppWindow) {
     on!(Create, on_choose_source, |a| a.pick_import_source());
     on!(Create, on_choose_source_keyfile, |a| a
         .pick_import_keyfile());
+    on!(Create, on_clear_source_keyfile, |a| a
+        .clear_import_keyfile());
+    on!(Create, on_choose_format, |a, format| a
+        .choose_import_format(format));
+    on!(Create, on_choose_csv, |a| a.pick_import_csv());
+    on!(Create, on_csv_choose, |a, column, field| a
+        .choose_csv_field(column, field));
     on!(Create, on_submit, |a, pw, confirm, src| a
         .submit_create(&pw, &confirm, &src));
     on!(Create, on_cancel, |a| a.cancel_create());

@@ -167,9 +167,20 @@ export global Gate {
     callback import-keepass();
 }
 
-/// The create-vault form, which doubles as the KeePass import form.
+/// One column of a CSV file that is being imported.
+export struct CsvColumn {
+    header: string,
+    /// The first value in the column, or dots if it is a secret.
+    sample: string,
+    /// Which of `Create.csv-fields` the column becomes.
+    field: int,
+}
+
+/// The create-vault form, which doubles as the import form (KeePass database or CSV file).
 export global Create {
     in property <bool> importing;
+    /// What is being imported: 0 a KeePass database, 1 a CSV file.
+    in property <int> format;
     in-out property <string> name;
     in property <string> location;
     in property <string> keyfile-label;
@@ -183,6 +194,11 @@ export global Create {
     // Import only
     in property <string> source-label;
     in property <string> source-keyfile-label;
+    // CSV import only
+    in property <string> csv-label;
+    in property <string> csv-summary;
+    in property <[Choice]> csv-fields;
+    in property <[CsvColumn]> csv-columns;
 
     callback password-edited(string);
     callback browse-location();
@@ -192,6 +208,10 @@ export global Create {
     callback clear-keyfile();
     callback choose-source();
     callback choose-source-keyfile();
+    callback clear-source-keyfile();
+    callback choose-format(int);
+    callback choose-csv();
+    callback csv-choose(int /* column */, int /* field */);
     callback submit(string /* password */, string /* confirmation */, string /* source password */);
     callback cancel();
 }

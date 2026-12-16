@@ -127,7 +127,7 @@ Legend: **MVP** = v0.1 (can replace KeePass daily) · **v1** = v1.0 · **Later**
 | Feature | Tier |
 |---|---|
 | Import **KeePass KDBX 3.1 / 4.x** (password and/or key file) incl. groups, history, attachments, TOTP | MVP |
-| Import generic CSV with column mapping; browser CSV (Chrome, Edge, Firefox) | v1 |
+| Import generic CSV with column mapping; browser CSV (Chrome, Edge, Firefox) | v1 (import done: the reader guesses columns from known headings, the person can correct them) |
 | Export encrypted copy (backup) | MVP |
 | Export CSV / KDBX 4 (re-auth required + big warning, file permissions 0600) | v1 |
 | Bitwarden / 1Password importers | Later |

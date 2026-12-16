@@ -1,0 +1,2 @@
+"Group","Title","Username","Password","URL","Notes","TOTP","Icon","Last Modified","Created"
+"Root/Banking","Bank","u","p","","","otpauth://totp/Bank:u?secret=JBSWY3DPEHPK3PXP&issuer=Bank","0","",""

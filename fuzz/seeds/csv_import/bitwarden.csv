@@ -1,0 +1,4 @@
+folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp
+Work/Cloud,1,login,Console,"two
+lines",,0,https://console.test,dev,pw-cloud,JBSWY3DPEHPK3PXP
+,,login,Loose,,,0,,me,pw-loose,

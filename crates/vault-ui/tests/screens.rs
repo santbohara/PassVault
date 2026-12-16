@@ -108,6 +108,128 @@ fn create() {
     shot(&h, "create-import-dark");
 }
 
+/// The drop-down's choices, in the order the application gives them.
+fn csv_choices() -> ModelRc<Choice> {
+    ModelRc::new(VecModel::from(
+        [
+            "Skip",
+            "Title",
+            "User name",
+            "Password",
+            "Address",
+            "Notes",
+            "Group",
+            "Tags",
+            "One-time code",
+            "Custom field",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, label)| Choice {
+            id: i.to_string().into(),
+            label: (*label).into(),
+            path: (*label).into(),
+            depth: 0,
+        })
+        .collect::<Vec<_>>(),
+    ))
+}
+
+fn csv_column(header: &str, sample: &str, field: i32) -> vault_ui::CsvColumn {
+    vault_ui::CsvColumn {
+        header: header.into(),
+        sample: sample.into(),
+        field,
+    }
+}
+
+/// The import form showing a CSV file whose columns were guessed.
+fn csv_form(ui: &AppWindow) {
+    ui.global::<Shell>().set_screen(Screen::Create);
+    let c = ui.global::<Create>();
+    c.set_name("Personal".into());
+    c.set_location("~/Documents/Vaults/personal.pvault".into());
+    c.set_keyfile_label("None".into());
+    c.set_importing(true);
+    c.set_format(1);
+    c.set_csv_label("passwords.csv".into());
+    c.set_csv_summary(
+        "212 rows and 5 columns. Each row becomes one entry. Change a column if it was guessed wrong."
+            .into(),
+    );
+    c.set_csv_fields(csv_choices());
+    c.set_csv_columns(ModelRc::new(VecModel::from(vec![
+        csv_column("name", "GitHub", 1),
+        csv_column("url", "https://github.com/login", 4),
+        csv_column("username", "alex@example.com", 2),
+        csv_column("password", "••••••••", 3),
+        csv_column("note", "", 5),
+    ])));
+}
+
+#[test]
+fn the_csv_import_form_lists_each_column_with_its_choice() {
+    let (h, ui) = window(1280, 1100);
+    csv_form(&ui);
+    shot(&h, "import-csv-light");
+    ui.global::<Theme>().set_mode(2);
+    shot(&h, "import-csv-dark");
+
+    // The KeePass side of the same form, with a key file chosen: it can be taken off again.
+    let c = ui.global::<Create>();
+    c.set_format(0);
+    c.set_source_label("old.kdbx".into());
+    c.set_source_keyfile_label("old.kdbx".into());
+    shot(&h, "import-keepass-keyfile-dark");
+}
+
+#[test]
+fn choosing_from_a_columns_drop_down_reports_the_column_and_the_choice() {
+    let (h, ui) = window(1280, 1100);
+    csv_form(&ui);
+    let c = ui.global::<Create>();
+    let chosen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = chosen.clone();
+    c.on_csv_choose(move |column, field| sink.borrow_mut().push((column, field)));
+    let _form = h.render(); // lays the form out
+
+    // The second column ("url") has its drop-down at the right edge of its row.
+    click(&h, 845.0, 434.0);
+    let open = h.render();
+    open.save_for_review("import-csv-dropdown-open");
+    assert!(
+        chosen.borrow().is_empty(),
+        "opening the list chooses nothing"
+    );
+    // The list starts 4 px under the drop-down; its items are 34 px apart. "Group" is the seventh.
+    click(&h, 845.0, 462.0 + 6.0 * 34.0 + 16.0);
+    assert_eq!(*chosen.borrow(), [(1, 6)]);
+
+    // All ten choices fit without scrolling: "Custom field", the last, is reachable.
+    click(&h, 845.0, 434.0);
+    click(&h, 845.0, 462.0 + 9.0 * 34.0 + 16.0);
+    assert_eq!(*chosen.borrow(), [(1, 6), (1, 9)]);
+}
+
+#[test]
+fn a_drop_down_near_the_bottom_of_the_window_opens_upward() {
+    let (h, ui) = window(1280, 800);
+    csv_form(&ui);
+    let c = ui.global::<Create>();
+    let chosen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = chosen.clone();
+    c.on_csv_choose(move |column, field| sink.borrow_mut().push((column, field)));
+    let _form = h.render();
+
+    // The last column ("note", 38 px tall, centred at y = 608) has no room below it in an 800 px window,
+    // so its list opens above it: 4 px clear of the top of the drop-down (y = 589), 352 px tall.
+    click(&h, 845.0, 608.0);
+    h.render().save_for_review("import-csv-dropdown-upward");
+    let top = 589.0 - 4.0 - 352.0;
+    click(&h, 845.0, top + 6.0 + 16.0);
+    assert_eq!(*chosen.borrow(), [(4, 0)], "the first choice, \"Skip\"");
+}
+
 // ---- the open vault -----------------------------------------------------------------------------------
 
 fn row(

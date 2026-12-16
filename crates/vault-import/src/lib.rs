@@ -1,4 +1,9 @@
-//! Imports a KeePass 2 database (KDBX 3.x or 4.x) into a PassVault [`Vault`].
+//! Imports a KeePass 2 database (KDBX 3.x or 4.x), or a CSV file, into a PassVault [`Vault`].
+//!
+//! A CSV file is read by [`CsvTable`]: it guesses what each column holds from the headings of the
+//! exports of the common programs, a person can correct the guess, and [`CsvTable::import`] then builds
+//! the vault. A CSV file carries nothing but text, so it has no history, attachments or recycle bin; its
+//! text is wiped from memory when the table is dropped.
 //!
 //! This crate is separate from `vault-core` on purpose. Reading a format written by someone else means
 //! trusting a third-party parser (the `keepass` crate) with hostile input, and that parser and its
@@ -24,6 +29,7 @@
 #![warn(missing_docs)]
 
 mod convert;
+mod csv;
 mod error;
 mod scan;
 mod verify;
@@ -32,6 +38,7 @@ use keepass::{Database, DatabaseKey, db::DatabaseOpenError, error::DatabaseKeyEr
 use vault_core::{Timestamp, Vault};
 
 pub use convert::{ImportReport, Skipped};
+pub use csv::{CsvField, CsvImported, CsvReport, CsvTable, MAX_CSV_LEN};
 pub use error::{Error, Result};
 
 /// The password and/or key file that unlock a KeePass database.

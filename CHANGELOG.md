@@ -7,6 +7,26 @@ tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+- Import from a CSV file, next to the KeePass import. The import screen now starts with a choice between
+  a KeePass database and a CSV file. For a CSV file PassVault reads the headings and guesses what each
+  column holds (the exports of Chrome, Edge, Firefox, Bitwarden, LastPass, 1Password, KeePass and
+  KeePassXC are recognised); you see every column with a sample value and can change it, or skip it,
+  before anything is created. Titles, user names, passwords, addresses, notes, groups (also nested, as
+  `Work/Cloud`), tags and one-time codes can be imported; any other column is kept as a custom field.
+  Passwords are never shown in the preview. Separators other than a comma, a byte-order mark and quoted
+  values with line breaks are understood. A file that is not UTF-8 text, or whose quotes are never
+  closed, is refused with a reason instead of being half-read. A new fuzz target, `csv_import`, covers
+  the reader.
+- A key file chosen on the KeePass import form can now be removed again (the ✕ beside it), and a wrong
+  password with a key file chosen now says that a database which opens with a password alone must not
+  have one.
+
+### Fixed
+- The drop-down lists (the group in the entry editor, the new column choices) stayed open after a choice
+  was made, and could run off the bottom of the window; they now close, and open upward when there is no
+  room below.
+
 ## [0.1.0] - 2026-12-16
 
 The first version with a desktop application. `passvault` runs on Windows, Linux and macOS, with no web

@@ -3,7 +3,8 @@ import { Theme } from "../theme.slint";
 import { Icon } from "../icons.slint";
 import { PvButton, PvIconButton } from "../components/button.slint";
 import { PvField } from "../components/field.slint";
-import { StrengthBar } from "../components/controls.slint";
+import { PvSelect } from "../components/select.slint";
+import { StrengthBar, PvSegmented } from "../components/controls.slint";
 import { Create } from "../state.slint";
 
 component Label inherits Text {
@@ -76,19 +77,28 @@ export component CreateScreen inherits Rectangle {
                 VerticalLayout {
                     spacing: 4px;
                     Text {
-                        text: Create.importing ? "Import from KeePass" : "Create a new vault";
+                        text: Create.importing ? "Import passwords" : "Create a new vault";
                         font-size: 24px;
                         font-weight: 700;
                         color: Theme.text;
                     }
                     Hint {
-                        text: Create.importing
-                            ? "Your KeePass file is only read, never changed. Choose a new master password for the PassVault copy."
-                            : "Everything is stored in one encrypted file that you choose the location of.";
+                        text: !Create.importing
+                            ? "Everything is stored in one encrypted file that you choose the location of."
+                            : Create.format == 0
+                                ? "Your KeePass file is only read, never changed. Choose a new master password for the PassVault copy."
+                                : "Your CSV file is only read, never changed. Choose a master password for the new PassVault vault.";
                     }
                 }
 
-                if Create.importing: VerticalLayout {
+                // What is being imported
+                if Create.importing: PvSegmented {
+                    options: ["KeePass database", "CSV file"];
+                    current: Create.format;
+                    selected(i) => { Create.choose-format(i); }
+                }
+
+                if Create.importing && Create.format == 0: VerticalLayout {
                     spacing: 10px;
                     Label { text: "KeePass database"; }
                     FileRow {
@@ -110,7 +120,75 @@ export component CreateScreen inherits Rectangle {
                         title: "KeePass key file";
                         detail: Create.source-keyfile-label;
                         action: "Choose…";
+                        removable: Create.source-keyfile-label != "None";
                         act => { Create.choose-source-keyfile(); }
+                        remove => { Create.clear-source-keyfile(); }
+                    }
+                    Hint { text: "Only if your KeePass database also uses a key file. A database that is opened with a password alone must not have one here."; }
+                }
+
+                if Create.importing && Create.format == 1: VerticalLayout {
+                    spacing: 10px;
+                    Rectangle {
+                        border-radius: Theme.radius;
+                        background: Theme.warn-soft;
+                        height: csv-warning.preferred-height + 24px;
+                        HorizontalLayout {
+                            padding: 12px;
+                            spacing: 10px;
+                            Icon { name: "alert"; size: 18px; color: Theme.warn; y: 1px; }
+                            csv-warning := Text {
+                                text: "A CSV file holds every password in plain text. Delete it, and empty the trash, as soon as the import is done.";
+                                color: Theme.warn;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    Label { text: "CSV file"; }
+                    FileRow {
+                        icon: "download";
+                        title: "Export file";
+                        detail: Create.csv-label;
+                        action: "Choose…";
+                        act => { Create.choose-csv(); }
+                    }
+                    if Create.csv-columns.length > 0: VerticalLayout {
+                        spacing: 6px;
+                        Label { text: "What is in each column"; }
+                        Hint { text: Create.csv-summary; }
+                        for column[i] in Create.csv-columns: Rectangle {
+                            height: 52px;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.line;
+                            background: Theme.surface;
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 6px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 1px;
+                                    Text { text: column.header == "" ? "(no heading)" : column.header; font-size: 13px; font-weight: 600; color: Theme.text; overflow: elide; }
+                                    Text { text: column.sample == "" ? "empty" : column.sample; font-size: 11px; color: Theme.muted; overflow: elide; }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    PvSelect {
+                                        width: 178px;
+                                        height: 38px;
+                                        icon: "list";
+                                        choices: Create.csv-fields;
+                                        max-list-height: 360px;
+                                        window-height: root.height;
+                                        label: Create.csv-fields[column.field].label;
+                                        picked(j) => { Create.csv-choose(i, j); }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

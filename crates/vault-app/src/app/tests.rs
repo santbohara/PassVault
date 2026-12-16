@@ -1312,6 +1312,258 @@ fn importing_a_keepass_database_shows_a_report() {
     );
 }
 
+const CSV_EXPORT: &str = "name,url,username,password,note\r\n\
+Example,https://example.com,ann,pw-one-1,first\r\n\
+Mail,https://mail.test,ann@mail.test,pw-two-2,\r\n\
+Bank,https://bank.test,ann,pw-three-3,pin is in the safe\r\n";
+
+/// The choice numbers of `CsvField::ALL`, as the form's drop-downs use them.
+const SKIP: i32 = 0;
+const TITLE: i32 = 1;
+const USERNAME: i32 = 2;
+const PASSWORD: i32 = 3;
+const URL: i32 = 4;
+const NOTES: i32 = 5;
+const CUSTOM: i32 = 9;
+
+fn csv_fields(e: &Env) -> Vec<i32> {
+    e.ui.global::<Create>()
+        .get_csv_columns()
+        .iter()
+        .map(|c| c.field)
+        .collect()
+}
+
+/// Opens the import form, switches to CSV and chooses `name` in the picker.
+fn choose_csv(e: &Env, name: &str) {
+    let c = e.ui.global::<Create>();
+    c.invoke_choose_csv();
+    let p = e.ui.global::<Picker>();
+    p.invoke_choose(name.into());
+    p.invoke_confirm();
+}
+
+#[test]
+fn importing_a_csv_file_guesses_the_columns_and_creates_a_vault() {
+    let e = env("csv-import");
+    std::fs::write(e.dir.join("export.csv"), CSV_EXPORT).unwrap();
+    std::fs::write(e.dir.join("notes.txt"), "not an export\n").unwrap();
+    std::fs::copy(fixtures().join("basic-v4.kdbx"), e.dir.join("old.kdbx")).unwrap();
+    e.ui.global::<Gate>().invoke_import_keepass();
+    let c = e.ui.global::<Create>();
+    assert_eq!(c.get_format(), 0, "KeePass is the first choice");
+    c.invoke_choose_format(1);
+    assert_eq!(c.get_format(), 1);
+    assert_eq!(c.get_csv_fields().row_count(), 10);
+
+    // Nothing chosen yet
+    c.invoke_submit(PASSPHRASE.into(), PASSPHRASE.into(), String::new().into());
+    assert!(c.get_error().contains("CSV file"), "{}", c.get_error());
+
+    c.invoke_choose_csv();
+    let p = e.ui.global::<Picker>();
+    let names: Vec<_> = p.get_items().iter().map(|i| i.name.to_string()).collect();
+    assert_eq!(
+        names,
+        ["export.csv", "notes.txt"],
+        "text files are listed, KeePass databases are not"
+    );
+    p.invoke_choose("export.csv".into());
+    p.invoke_confirm();
+
+    assert_eq!(c.get_csv_label(), "export.csv");
+    assert!(
+        c.get_csv_summary().contains("3 rows"),
+        "{}",
+        c.get_csv_summary()
+    );
+    assert_eq!(
+        csv_fields(&e),
+        [TITLE, URL, USERNAME, PASSWORD, NOTES],
+        "the headings are understood"
+    );
+    let columns: Vec<_> = c.get_csv_columns().iter().collect();
+    assert_eq!(columns[0].sample, "Example");
+    assert_eq!(columns[3].header, "password");
+    assert_eq!(columns[3].sample, "••••••••", "a password is never shown");
+    assert!(
+        !columns.iter().any(|col| col.sample.contains("pw-one-1")),
+        "no secret reaches the screen"
+    );
+
+    // The person turns the notes off, then gives the title to the address column: only one column can
+    // be the title, so the old one is kept as a custom field.
+    c.invoke_csv_choose(4, SKIP);
+    assert_eq!(csv_fields(&e)[4], SKIP);
+    c.invoke_csv_choose(1, TITLE);
+    assert_eq!(csv_fields(&e), [CUSTOM, TITLE, USERNAME, PASSWORD, SKIP]);
+    c.invoke_csv_choose(1, URL);
+    c.invoke_csv_choose(0, TITLE);
+    c.invoke_csv_choose(4, NOTES);
+    assert_eq!(csv_fields(&e), [TITLE, URL, USERNAME, PASSWORD, NOTES]);
+    // Choices that do not exist change nothing
+    c.invoke_csv_choose(99, TITLE);
+    c.invoke_csv_choose(0, 99);
+    c.invoke_csv_choose(-1, -1);
+    assert_eq!(csv_fields(&e), [TITLE, URL, USERNAME, PASSWORD, NOTES]);
+
+    c.invoke_submit(PASSPHRASE.into(), PASSPHRASE.into(), String::new().into());
+    assert_eq!(e.screen(), Screen::Vault, "{}", c.get_error());
+    assert_eq!(e.vault().get_total(), 3);
+    let n = e.ui.global::<Notice>();
+    assert!(n.get_open() && n.get_heading() == "Import finished");
+    assert!(n.get_body().contains("3 entries"), "{}", n.get_body());
+    assert!(
+        n.get_body().contains("plain text"),
+        "the person is told to delete the file: {}",
+        n.get_body()
+    );
+    assert!(
+        std::fs::read(e.dir.join("export.csv")).unwrap() == CSV_EXPORT.as_bytes(),
+        "the CSV file is only read"
+    );
+    // It is a normal vault: saved, and protected by the password just chosen
+    e.lock();
+    let s = read_vault(&e.vault_path(), PASSPHRASE);
+    let bank = s
+        .vault()
+        .entries()
+        .iter()
+        .find(|e| e.fields.title == "Bank")
+        .unwrap();
+    assert_eq!(bank.fields.password.expose(), "pw-three-3");
+    assert_eq!(bank.fields.username, "ann");
+    assert_eq!(bank.fields.url, "https://bank.test");
+    assert_eq!(bank.fields.notes, "pin is in the safe");
+}
+
+#[test]
+fn a_csv_file_that_cannot_be_read_says_why_and_creates_nothing() {
+    let e = env("csv-bad");
+    std::fs::write(e.dir.join("latin1.csv"), b"name,password\nCaf\xe9,1\n").unwrap();
+    std::fs::write(e.dir.join("header-only.csv"), "name,password\n").unwrap();
+    std::fs::write(e.dir.join("ok.csv"), "name,password\nA,1\n").unwrap();
+    e.ui.global::<Gate>().invoke_import_keepass();
+    let c = e.ui.global::<Create>();
+    c.invoke_choose_format(1);
+
+    choose_csv(&e, "latin1.csv");
+    assert!(c.get_error().contains("UTF-8"), "{}", c.get_error());
+    assert_eq!(c.get_csv_label(), "No file chosen");
+    choose_csv(&e, "header-only.csv");
+    assert!(c.get_error().contains("no rows"), "{}", c.get_error());
+    assert_eq!(c.get_csv_columns().row_count(), 0);
+
+    // Every column skipped: nothing to import
+    choose_csv(&e, "ok.csv");
+    assert_eq!(c.get_error(), "", "a good file clears the old complaint");
+    c.invoke_csv_choose(0, SKIP);
+    c.invoke_csv_choose(1, SKIP);
+    c.invoke_submit(PASSPHRASE.into(), PASSPHRASE.into(), String::new().into());
+    assert!(
+        c.get_error().contains("at least one column"),
+        "{}",
+        c.get_error()
+    );
+    assert_eq!(e.screen(), Screen::Create);
+    assert!(!e.vault_path().exists());
+
+    // A file that has been removed since it was chosen
+    c.invoke_csv_choose(0, TITLE);
+    std::fs::remove_file(e.dir.join("ok.csv")).unwrap();
+    c.invoke_submit(PASSPHRASE.into(), PASSPHRASE.into(), String::new().into());
+    assert_eq!(e.screen(), Screen::Create);
+    assert!(c.get_error().contains("Cannot read"), "{}", c.get_error());
+    assert!(!e.vault_path().exists());
+}
+
+#[test]
+fn the_import_form_keeps_each_kind_of_import_apart() {
+    let e = env("csv-apart");
+    std::fs::write(e.dir.join("export.csv"), CSV_EXPORT).unwrap();
+    std::fs::copy(fixtures().join("basic-v4.kdbx"), e.dir.join("old.kdbx")).unwrap();
+    e.ui.global::<Gate>().invoke_import_keepass();
+    let c = e.ui.global::<Create>();
+    // A KeePass file is chosen, then the person switches to CSV and back
+    c.invoke_choose_source();
+    let p = e.ui.global::<Picker>();
+    p.invoke_choose("old.kdbx".into());
+    p.invoke_confirm();
+    c.invoke_choose_format(1);
+    choose_csv(&e, "export.csv");
+    c.invoke_choose_format(0);
+    assert_eq!(
+        c.get_source_label(),
+        "old.kdbx",
+        "the KeePass choice is still there"
+    );
+    assert_eq!(c.get_csv_label(), "export.csv");
+
+    // With KeePass showing, the CSV file is not what gets imported
+    c.invoke_submit(PASSPHRASE.into(), PASSPHRASE.into(), String::new().into());
+    assert!(
+        c.get_error().contains("KeePass password"),
+        "{}",
+        c.get_error()
+    );
+    // Leaving and coming back starts from a clean form
+    c.invoke_cancel();
+    e.ui.global::<Gate>().invoke_import_keepass();
+    assert_eq!(c.get_format(), 0);
+    assert_eq!(c.get_csv_label(), "No file chosen");
+    assert_eq!(c.get_csv_columns().row_count(), 0);
+}
+
+#[test]
+fn a_key_file_that_does_not_belong_can_be_removed_and_the_error_says_so() {
+    // What happened to a real person: the KeePass database itself was chosen as the key file.
+    let e = env("keepass-keyfile");
+    std::fs::copy(fixtures().join("basic-v4.kdbx"), e.dir.join("old.kdbx")).unwrap();
+    e.ui.global::<Gate>().invoke_import_keepass();
+    let c = e.ui.global::<Create>();
+    let p = e.ui.global::<Picker>();
+    c.invoke_choose_source();
+    p.invoke_choose("old.kdbx".into());
+    p.invoke_confirm();
+    c.invoke_choose_source_keyfile();
+    p.invoke_choose("old.kdbx".into());
+    p.invoke_confirm();
+    assert_eq!(c.get_source_keyfile_label(), "old.kdbx");
+
+    let password = "fixture-password";
+    c.invoke_submit(PASSPHRASE.into(), PASSPHRASE.into(), password.into());
+    assert_eq!(e.screen(), Screen::Create);
+    assert!(
+        c.get_error().contains("wrong password"),
+        "{}",
+        c.get_error()
+    );
+    assert!(
+        c.get_error().contains("remove the key file"),
+        "the likely cause is named: {}",
+        c.get_error()
+    );
+
+    c.invoke_clear_source_keyfile();
+    assert_eq!(c.get_source_keyfile_label(), "None");
+    c.invoke_submit(PASSPHRASE.into(), PASSPHRASE.into(), password.into());
+    assert_eq!(e.screen(), Screen::Vault, "{}", c.get_error());
+}
+
+#[test]
+fn a_wrong_password_without_a_key_file_suggests_one() {
+    let e = env("keepass-hint");
+    std::fs::copy(fixtures().join("basic-v4.kdbx"), e.dir.join("old.kdbx")).unwrap();
+    e.ui.global::<Gate>().invoke_import_keepass();
+    let c = e.ui.global::<Create>();
+    c.invoke_choose_source();
+    let p = e.ui.global::<Picker>();
+    p.invoke_choose("old.kdbx".into());
+    p.invoke_confirm();
+    c.invoke_submit(PASSPHRASE.into(), PASSPHRASE.into(), "nope".into());
+    assert!(c.get_error().contains("choose it"), "{}", c.get_error());
+}
+
 // ---- the table's cell copy -------------------------------------------------------------------------------------------------
 
 #[test]

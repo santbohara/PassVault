@@ -8,7 +8,15 @@ export component PvSelect inherits Rectangle {
     in property <[Choice]> choices;
     in property <string> label;
     in property <string> icon: "folder";
+    /// The tallest the list may be. A longer list scrolls.
+    in property <length> max-list-height: 260px;
+    /// The height of the window. When it is given, the list opens upward if it would run off the bottom.
+    in property <length> window-height: 0px;
     callback picked(int);
+
+    private property <length> list-height: min(root.choices.length * 34px + 12px, root.max-list-height);
+    private property <bool> open-upward: root.window-height > 0px
+        && root.absolute-position.y + root.height + 4px + root.list-height > root.window-height - 8px;
 
     height: 40px;
     border-radius: Theme.radius;
@@ -27,9 +35,9 @@ export component PvSelect inherits Rectangle {
 
     list := PopupWindow {
         x: 0;
-        y: root.height + 4px;
+        y: root.open-upward ? -root.list-height - 4px : root.height + 4px;
         width: root.width;
-        height: min(root.choices.length * 34px + 12px, 260px);
+        height: root.list-height;
         close-policy: close-on-click-outside;
         Rectangle {
             background: Theme.surface;
@@ -57,7 +65,10 @@ export component PvSelect inherits Rectangle {
                         }
                         ta := TouchArea {
                             mouse-cursor: MouseCursor.pointer;
-                            clicked => { root.picked(i); }
+                            clicked => {
+                                root.picked(i);
+                                list.close();
+                            }
                         }
                     }
                 }
