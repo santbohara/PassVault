@@ -9,6 +9,7 @@
 set -euo pipefail
 
 version="${1:?version}"; arch="${2:?architecture (amd64 or arm64)}"; bindir="${3:?folder with the programs}"; out="${4:?output folder}"
+mkdir -p "$out"; out="$(cd "$out" && pwd)"; bindir="$(cd "$bindir" && pwd)"
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(cd "$here/../.." && pwd)"
 case "$arch" in amd64|arm64) ;; *) echo "unknown architecture: $arch" >&2; exit 1 ;; esac
 debver="${version//-/\~}"

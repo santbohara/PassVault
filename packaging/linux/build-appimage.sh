@@ -11,6 +11,7 @@ set -euo pipefail
 
 version="${1:?version}"; arch="${2:?architecture (x86_64 or aarch64)}"; bindir="${3:?folder with the programs}"; out="${4:?output folder}"
 tool="${APPIMAGETOOL:?set APPIMAGETOOL to the appimagetool program}"
+mkdir -p "$out"; out="$(cd "$out" && pwd)"; bindir="$(cd "$bindir" && pwd)"
 here="$(cd "$(dirname "$0")" && pwd)"
 case "$arch" in x86_64|aarch64) ;; *) echo "unknown architecture: $arch" >&2; exit 1 ;; esac
 
