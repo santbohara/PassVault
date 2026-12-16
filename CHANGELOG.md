@@ -7,6 +7,23 @@ tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Fixed
+- **Only one PassVault runs.** Starting PassVault while it is already running used to start another copy,
+  each with its own tray icon; with "Start minimised" the new copy showed nothing, so double-clicking
+  again piled up more of them, and with "Close to tray" closing a window only hid it. Now a second start
+  brings the running copy's window to the front and exits. It uses a lock file in the settings folder (a
+  portable copy has its own), so it works without network access and a crash leaves nothing behind.
+- **The Windows installer replaces a running PassVault.** A copy kept in the tray did not obey the
+  installer's request to close, so an upgrade or uninstall could not replace `passvault.exe`. The installer
+  and the uninstaller now stop it first.
+- **Windows: "LoadLibrary failed with error 126: The specified module could not be found."** On some
+  Windows computers (an incomplete or generic graphics driver, a remote desktop session, a virtual
+  machine) PassVault showed this error and never opened its window. Windows raised it itself while
+  PassVault asked the graphics card for OpenGL, so the program could not recover from it. On Windows
+  PassVault now draws on the processor and never asks for OpenGL. The only visible difference is that
+  the soft shadows under pop-ups and cards are not drawn. To use the graphics card again, set the
+  environment variable `SLINT_BACKEND=femtovg` before starting PassVault. Linux and macOS are unchanged.
+
 ## [0.2.0] - 2026-12-16
 
 Adds start at sign-in, installers and packages, more themes, a choice of table columns and a shortcuts

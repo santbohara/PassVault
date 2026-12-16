@@ -71,10 +71,28 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\passvault.exe"; Description: "Start {#AppName}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+// A PassVault kept in the tray ("Close to tray", "Start minimised") does not obey the installer's polite
+// request to close, so Windows could not replace or remove passvault.exe while it ran. Stop it first.
+// This is safe: the vault is saved after every change, so nothing is waiting to be written.
+procedure StopRunningCopy();
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM passvault.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopRunningCopy();
+  Result := '';
+end;
+
 // The program can switch "start when I sign in" on by itself, which the installer did not record, so the
 // uninstaller removes that entry too; otherwise Windows would keep trying to start a program that is gone.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  if CurUninstallStep = usUninstall then
+    StopRunningCopy();
   if CurUninstallStep = usPostUninstall then
     RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#AppName}');
 end;

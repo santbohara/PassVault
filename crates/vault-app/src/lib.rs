@@ -18,6 +18,7 @@ pub mod app;
 pub mod autostart;
 pub mod browse;
 pub mod clipboard;
+pub mod instance;
 pub mod picker;
 pub mod run;
 pub mod settings;

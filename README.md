@@ -54,6 +54,10 @@ deletes your vaults or your settings.
 
 On Linux the window needs X11 (with `libxkbcommon-x11`) or Wayland.
 
+On Windows PassVault draws on the processor, so it does not depend on your graphics driver (a missing or
+broken one otherwise ends in "LoadLibrary failed with error 126"). To draw with the graphics card instead,
+set the environment variable `SLINT_BACKEND=femtovg` before starting it.
+
 ## What is in it
 
 | | |
