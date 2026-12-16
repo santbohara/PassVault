@@ -41,9 +41,11 @@ Commit identity used so far: the GitHub noreply address.
    dictionaries ~0.8 MB, Slint unicode tables and its forced-on SVG and image decoders, `vault_ui`
    generated code ~2 MB, zbus ~0.5 MB. Decide: cut more, or relax the budget to about 20 MB.
    Still to do: re-time unlock with the size-optimised build (not done yet).
-3. **Policy checks.** Add `[graph] targets` to `deny.toml` so wasm-only crates are
-   not flagged, then run `cargo deny check` and `cargo audit` with the Slint tree.
-   Check the fuzz crate still builds.
+3. **Policy checks.** Done: `deny.toml` now has `[graph] targets` for the four shipped platforms, so the
+   wasm-only `tokio` is no longer flagged, and `cargo deny check bans licenses sources` passes. Licences
+   added for the Slint tree: BSL-1.0 and Unlicense (allowed), MPL-2.0 for `option-ext` only (an exception).
+   Still to do: run `cargo audit` locally (CI's advisory check passed) and check the fuzz crate still builds.
+   Add these licences to THIRD_PARTY_NOTICES.md (item 5).
 4. **CI and release.** Written, not yet run on GitHub. `release.yml` now builds `passvault` and `pvault`
    in every archive (Linux archives also carry the desktop file and icon), and `ci.yml` has a `gui-build`
    job that builds both on Windows, Linux and macOS for pushes to `main` and "Run workflow", keeping them as

@@ -6,6 +6,16 @@
 
 [graph]
 all-features = true
+# Check only the platforms PassVault is built and shipped for (the release matrix in
+# .github/workflows/release.yml). Without this, cargo-deny also walks dependencies that exist only on
+# targets we never build (WebAssembly, Android, Redox), which is how `tokio` showed up through
+# `winit` -> `wasm-bindgen-futures`. It is not in any binary we ship.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+]
 
 [advisories]
 version = 2
@@ -32,7 +42,16 @@ allow = [
     "Unicode-3.0",
     "Zlib",
     "CC0-1.0",
+    "BSL-1.0",      # clipboard-win, error-code (Windows clipboard, via arboard); permissive
+    "Unlicense",    # ksni (Linux tray icon, via Slint); public-domain dedication
     "GPL-3.0-only", # PassVault's own crates
+]
+
+# MPL-2.0 is weak copyleft: it applies to the covered files only, and PassVault ships its source under
+# GPL-3.0-only, which MPL-2.0 allows. So it is allowed for this one crate, unmodified, and not for every
+# crate; any other MPL-2.0 dependency that appears later will fail this check and need a decision.
+exceptions = [
+    { crate = "option-ext", allow = ["MPL-2.0"] }, # the `dirs` crate's helper; used for config paths
 ]
 
 [bans]
