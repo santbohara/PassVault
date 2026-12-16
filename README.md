@@ -5,16 +5,16 @@ A simple, fast, modern password manager that **never touches the network**.
 One encrypted file on your disk. No accounts, no sync, no cloud, no telemetry, no auto-update.
 Written in Rust for Windows, Linux and macOS. A modern take on the idea behind KeePass.
 
-> **Status: early development (milestone M1, headless core).** There is no GUI yet. What exists is the
-> encrypted file format, the vault model, a password generator, one-time codes, search, KeePass import
-> and a command-line tool, all tested and fuzzed. See [`PLAN.md`](PLAN.md) for the full feature list,
-> decisions and roadmap, and the clickable design mock-up linked at its top.
+> **Status: version 0.1.0, the first release with a desktop application.** It is early software: read the
+> known limits in [`CHANGELOG.md`](CHANGELOG.md) before trusting it with passwords you cannot lose, and keep
+> a copy of your vault file. See [`PLAN.md`](PLAN.md) for the full feature list, decisions and roadmap, and
+> the clickable design mock-up linked at its top.
 
 ## Principles
 
-- **Isolated by construction.** No networking code in the program, enforced three ways: a dependency
-  denylist, a CI test that traces system calls, and (on Linux) a kernel filter. See
-  [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md).
+- **Isolated by construction.** No networking code in the program, checked two ways today: a dependency
+  denylist and a CI test that traces system calls. A kernel-level block on Linux is planned for a later
+  version. See [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md).
 - **Boring, reviewed cryptography.** Argon2id, XChaCha20-Poly1305, HKDF-SHA256 from the RustCrypto
   project. One cipher, no settings to get wrong. The file format is documented byte by byte in
   [`docs/FORMAT.md`](docs/FORMAT.md) and cross-checked by an independent implementation.
@@ -22,10 +22,21 @@ Written in Rust for Windows, Linux and macOS. A modern take on the idea behind K
 - **Safe code.** `vault-core` forbids `unsafe`; the few platform calls that need it will live in one
   separate, reviewed crate.
 
-## What works today (M1)
+## Getting it
+
+Download the archive for your system from the [Releases](../../releases) page (Windows, Linux and macOS),
+unpack it and run `passvault`. Each release lists checksums (`SHA256SUMS`) and build attestations; how to
+check them, and why Windows and macOS warn about unsigned programs, is in
+[`docs/RELEASING.md`](docs/RELEASING.md). To keep the settings next to the program instead of in your user
+folder, put an empty file called `portable.flag` beside it.
+
+On Linux the window needs X11 (with `libxkbcommon-x11`) or Wayland.
+
+## What is in it
 
 | | |
 |---|---|
+| `crates/vault-app` and `crates/vault-ui` | The desktop application `passvault`: create, open and import vaults, a list or table of entries with sortable, resizable columns, search, one-time codes, the generator, locking, the tray icon and the settings. The screens are written in [Slint](https://slint.dev); the program's decisions live in `vault-app`. |
 | `crates/vault-core` | File format, key derivation, encryption; the vault model (groups, entries, history, attachments, recycle bin); password and passphrase generator; one-time codes (TOTP); search. No file or network access. |
 | `crates/vault-store` | Reading and writing vault files safely: atomic saves, single-writer lock, detection of outside changes, rolling backups. |
 | `crates/vault-import` | Imports KeePass 2 databases (KDBX 3 and 4), including key files, history, attachments and the recycle bin. |
@@ -33,7 +44,7 @@ Written in Rust for Windows, Linux and macOS. A modern take on the idea behind K
 | `fuzz/` | `cargo-fuzz` targets for the parsers, the decryptor, the payload decoder and the KeePass importer. |
 | CI / releases | Linux, Windows and macOS builds; tag-triggered, checksummed, attested releases. |
 
-### Try it
+### Try the command-line tool
 
 ```bash
 cargo build --release --locked -p pvault-cli
@@ -54,6 +65,7 @@ installs it for you.
 
 ```bash
 cargo test --workspace --locked
+cargo run --release --locked -p vault-app          # the desktop application
 cargo run --release --locked -p pvault-cli -- selftest
 ```
 

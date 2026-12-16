@@ -7,9 +7,39 @@ tag as the GitHub Release notes.
 
 ## [Unreleased]
 
-Milestone M1: the headless core. Still no graphical application.
+## [0.1.0] - 2026-12-16
+
+The first version with a desktop application. `passvault` runs on Windows, Linux and macOS, with no web
+engine and no networking code. It is built on the headless core (vault model, file store, KeePass import)
+and comes with the `pvault` command-line tool. The programs are not code-signed yet: see
+`docs/RELEASING.md` for how to verify a download.
 
 ### Added
+
+**The desktop application (`passvault`)**
+- Create a vault, open one, or import a KeePass file (KDBX 3 and 4). A key file can be used as a second
+  factor. Recently opened vaults are remembered.
+- The unlock and welcome screens open in a small window; after unlocking, the window returns to the size
+  it had before (and to maximised, if it was).
+- A library with groups, tags, favourites, entries that are about to expire, and a recycle bin that can
+  restore what was deleted. Entries have custom fields, notes, expiry dates and earlier versions.
+- A list with a detail panel, or a table. In the table you choose the columns, sort by clicking a title,
+  and drag the borders between column titles to set their widths (double-click a border to give the
+  width back to the layout). Chosen columns and widths are remembered. Several rows can be ticked to move
+  them to a group or to the recycle bin.
+- Search as you type, over titles, user names, addresses, tags and notes (never passwords).
+- One-time codes with a countdown, and a password and passphrase generator.
+- Copying a password or a code clears the clipboard after a time you choose, and asks the system to keep it
+  out of clipboard history where it supports that.
+- Locks after a time without use, and when the window is minimised (not on Wayland, which does not report
+  minimising; the settings say so there). A tray icon offers Lock, Generate and Quit.
+- A sidebar that hides in a narrow window and opens over the list with a handle in the header.
+- Light, dark and system colour modes with extra light and dark styles and six accent colours; the
+  window's title bar follows the choice. A page in the settings lists every keyboard shortcut.
+- Settings in one small file. Next to the program, a file called `portable.flag` keeps the settings there
+  instead.
+
+**The core and the command-line tool**
 - Vault model in `vault-core`: nested groups, entries with custom fields, tags, expiry, history,
   attachments and a recycle bin that restores exactly what was deleted together. The payload is a strict
   CBOR document, specified in `docs/FORMAT.md` section 5.
@@ -26,11 +56,22 @@ Milestone M1: the headless core. Still no graphical application.
   underlying library does not.
 - `pvault` commands: `gen`, `new`, `verify`, `list`, `show`, `totp`, `add`, `import-kdbx`.
 - Fuzz targets for the payload decoder, one-time-code parsing and the KeePass importer.
-- `THIRD_PARTY_NOTICES.md` (EFF wordlist attribution).
+- `THIRD_PARTY_NOTICES.md`: the word list, the fonts, the icons and the licences of the dependencies.
 
 ### Decided
 - Typed passwords are normalised with Unicode NFKC before use, so one password works on every platform
   and keyboard (`docs/FORMAT.md` section 9). Passwords of KeePass files are deliberately not normalised.
+
+### Known limits
+- Not code-signed. Windows SmartScreen and macOS Gatekeeper warn on first start; check the download
+  against `SHA256SUMS` and its attestation.
+- macOS ships as a plain program, not an `.app`, and the Windows program has no icon of its own.
+- Not yet in the application: a password health report, renaming or deleting groups, attachments, locking
+  when the computer sleeps, opening addresses in a browser (the address is copied instead), and screen
+  reader support.
+- The program contains no networking code, checked by a dependency denylist and by a test that traces
+  system calls. A kernel-level block on Linux is planned for a later version, not part of this one.
+- The desktop program is about 20 MB, above the 15 MB that was aimed for.
 
 ## [0.0.1] - 2026-12-15
 
@@ -50,5 +91,6 @@ First tagged build. Foundations only; there is no graphical application yet.
   `SHA256SUMS` and build-provenance attestations.
 - Project documents: plan, threat model, releasing guide, security policy, GPL-3.0-only license.
 
-[Unreleased]: https://github.com/santbohara/PassVault/compare/v0.0.1...HEAD
+[Unreleased]: https://github.com/santbohara/PassVault/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/santbohara/PassVault/releases/tag/v0.1.0
 [0.0.1]: https://github.com/santbohara/PassVault/releases/tag/v0.0.1
