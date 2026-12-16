@@ -3,6 +3,7 @@
 //! They live in one small JSON file. A damaged or unreadable file never stops the app: it falls back to
 //! the defaults and says so. Nothing secret is ever stored here; recent vaults are remembered by path.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -30,6 +31,17 @@ pub const TABLE_COLUMNS: [(&str, &str, i32, bool); 13] = [
     ("attachments", "Files", 70, false),
     ("favourite", "Favourite", 90, false),
 ];
+
+/// The key of the Title column, which is always shown and is not in [`TABLE_COLUMNS`].
+pub const TITLE_COLUMN: &str = "title";
+/// How narrow a column can be dragged, in pixels (the Title column keeps more room).
+pub const NARROWEST_COLUMN: u32 = 56;
+/// How narrow the Title column can be dragged.
+pub const NARROWEST_TITLE: u32 = 120;
+/// How wide a column can be dragged.
+pub const WIDEST_COLUMN: u32 = 1200;
+/// Room for the tick box in front of every row and the row menu behind it.
+const TABLE_SIDE_COLUMNS: u32 = 88;
 
 /// The columns shown until the user chooses others.
 pub const DEFAULT_COLUMNS: [&str; 6] = [
@@ -127,6 +139,9 @@ pub struct Settings {
     pub table_view: bool,
     /// Which optional columns the table shows (keys from [`TABLE_COLUMNS`]); they keep their usual order.
     pub table_columns: Vec<String>,
+    /// The widths in pixels that the user dragged columns to, by column key (`"title"` is the Title
+    /// column). A column with no entry shares the free space with the other such columns.
+    pub table_widths: BTreeMap<String, u32>,
     /// Recently opened vaults, most recent first.
     pub recents: Vec<Recent>,
 }
@@ -147,6 +162,7 @@ impl Default for Settings {
             start_minimized: false,
             table_view: false,
             table_columns: DEFAULT_COLUMNS.iter().map(|c| (*c).to_owned()).collect(),
+            table_widths: BTreeMap::new(),
             recents: Vec::new(),
         }
     }
@@ -169,6 +185,51 @@ impl Settings {
         } else {
             self.table_columns.push(key.to_owned());
         }
+    }
+
+    /// The width the user gave a column, or 0 if it shares the free space.
+    #[must_use]
+    pub fn column_width(&self, key: &str) -> u32 {
+        self.table_widths.get(key).copied().unwrap_or(0)
+    }
+
+    /// Gives a column a width in pixels, kept between the narrowest and widest a column can be. Zero or less
+    /// goes back to sharing the free space. Unknown keys are ignored.
+    pub fn set_column_width(&mut self, key: &str, pixels: i32) {
+        if !is_column(key) {
+            return;
+        }
+        match u32::try_from(pixels).ok().filter(|p| *p > 0) {
+            Some(p) => {
+                let narrowest = narrowest(key);
+                self.table_widths
+                    .insert(key.to_owned(), p.clamp(narrowest, WIDEST_COLUMN));
+            }
+            None => {
+                self.table_widths.remove(key);
+            }
+        }
+    }
+
+    /// Every column goes back to sharing the free space.
+    pub fn reset_column_widths(&mut self) {
+        self.table_widths.clear();
+    }
+
+    /// The least width the table can be laid out in without squeezing a column below its smallest size, in
+    /// pixels. A pane narrower than this scrolls sideways.
+    #[must_use]
+    pub fn table_min_width(&self) -> u32 {
+        let own = |key: &str| match self.column_width(key) {
+            0 => auto_min_width(key),
+            fixed => fixed,
+        };
+        let shown: u32 = TABLE_COLUMNS
+            .iter()
+            .filter(|c| self.shows_column(c.0))
+            .map(|c| own(c.0))
+            .sum();
+        TABLE_SIDE_COLUMNS + own(TITLE_COLUMN) + shown
     }
 
     /// Seconds of inactivity before locking, or `None` for never.
@@ -213,6 +274,39 @@ impl Settings {
         self.auto_lock = self.auto_lock.min(AUTO_LOCK_SECONDS.len() - 1);
         self.clipboard_clear = self.clipboard_clear.min(CLIPBOARD_SECONDS.len() - 1);
         self.recents.truncate(MAX_RECENTS);
+        // Widths of columns that do not exist (a newer version's, or a typo) are dropped; the rest are
+        // brought back between the narrowest and widest.
+        self.table_widths.retain(|key, _| is_column(key));
+        for (key, width) in &mut self.table_widths {
+            *width = (*width).clamp(narrowest(key), WIDEST_COLUMN);
+        }
+    }
+}
+
+/// Whether `key` names the Title column or one of [`TABLE_COLUMNS`].
+fn is_column(key: &str) -> bool {
+    key == TITLE_COLUMN || TABLE_COLUMNS.iter().any(|c| c.0 == key)
+}
+
+/// The least a column can be dragged to.
+#[must_use]
+pub fn narrowest(key: &str) -> u32 {
+    if key == TITLE_COLUMN {
+        NARROWEST_TITLE
+    } else {
+        NARROWEST_COLUMN
+    }
+}
+
+/// The least width the table gives a column that shares the free space.
+#[must_use]
+pub fn auto_min_width(key: &str) -> u32 {
+    if key == TITLE_COLUMN {
+        return 200;
+    }
+    match TABLE_COLUMNS.iter().find(|c| c.0 == key) {
+        Some(c) if c.2 > 0 => NARROWEST_COLUMN,
+        _ => 80,
     }
 }
 
@@ -458,6 +552,70 @@ mod tests {
         // An older settings file has no column list and gets the usual columns.
         let old: Settings = serde_json::from_slice(br#"{"theme":"dark"}"#).unwrap();
         assert_eq!(old.table_columns.len(), DEFAULT_COLUMNS.len());
+    }
+
+    #[test]
+    fn column_widths_are_kept_in_range_and_unknown_columns_ignored() {
+        let mut s = Settings::default();
+        assert_eq!(s.column_width("url"), 0, "nothing is fixed to begin with");
+        s.set_column_width("url", 300);
+        s.set_column_width("title", 10);
+        s.set_column_width("notes", 99_999);
+        s.set_column_width("no-such-column", 300);
+        assert_eq!(s.column_width("url"), 300);
+        assert_eq!(
+            s.column_width("title"),
+            NARROWEST_TITLE,
+            "the title keeps some room"
+        );
+        assert_eq!(s.column_width("notes"), WIDEST_COLUMN);
+        assert_eq!(s.column_width("no-such-column"), 0);
+        // Zero or less hands the width back to the layout.
+        s.set_column_width("url", 0);
+        assert_eq!(s.column_width("url"), 0);
+        s.set_column_width("notes", -5);
+        assert_eq!(s.column_width("notes"), 0);
+        s.reset_column_widths();
+        assert!(s.table_widths.is_empty());
+    }
+
+    #[test]
+    fn column_widths_survive_a_round_trip_and_a_damaged_file_cannot_break_them() {
+        let mut s = Settings::default();
+        s.set_column_width("url", 321);
+        s.set_column_width("title", 280);
+        let json = serde_json::to_vec(&s).unwrap();
+        let back: Settings = serde_json::from_slice(&json).unwrap();
+        assert_eq!(back.table_widths, s.table_widths);
+        // An older file has none; a hand-edited one may hold nonsense.
+        let old: Settings = serde_json::from_slice(br#"{"theme":"dark"}"#).unwrap();
+        assert!(old.table_widths.is_empty());
+        let mut odd: Settings = serde_json::from_slice(
+            br#"{"table_widths":{"url":3,"notes":4000000000,"ghost":100,"title":500}}"#,
+        )
+        .unwrap();
+        odd.sanitise();
+        assert_eq!(odd.column_width("url"), NARROWEST_COLUMN);
+        assert_eq!(odd.column_width("notes"), WIDEST_COLUMN);
+        assert_eq!(odd.column_width("ghost"), 0);
+        assert_eq!(odd.column_width("title"), 500);
+        assert_eq!(odd.table_widths.len(), 3);
+    }
+
+    #[test]
+    fn the_least_width_of_the_table_follows_the_columns_and_their_widths() {
+        let mut s = Settings::default();
+        // Title 200, username 80, password 56, address 80, group 56, expires 56, modified 56, plus the
+        // tick box and the row menu.
+        assert_eq!(s.table_min_width(), 88 + 200 + 80 + 56 + 80 + 56 + 56 + 56);
+        let before = s.table_min_width();
+        s.set_column_width("url", 400);
+        assert_eq!(s.table_min_width(), before - 80 + 400);
+        // A column that is not shown does not count, whatever its width.
+        s.set_column_width("notes", 900);
+        assert_eq!(s.table_min_width(), before - 80 + 400);
+        s.toggle_column("notes");
+        assert_eq!(s.table_min_width(), before - 80 + 400 + 900);
     }
 
     #[test]

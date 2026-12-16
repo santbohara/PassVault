@@ -3,12 +3,79 @@ import { Theme } from "../theme.slint";
 import { Icon } from "../icons.slint";
 import { PvButton, PvIconButton } from "../components/button.slint";
 import { PvBadge, PvCheck, Monogram, HRule } from "../components/controls.slint";
-import { VaultUi, EntryRow } from "../state.slint";
+import { VaultUi, EntryRow, ColumnInfo } from "../state.slint";
+
+/// How a column is laid out, for the titles and for every row, so the two can never drift apart. A column the
+/// user dragged to a width has exactly that width; the others share what is left in proportion to their usual
+/// width, so the table fills the pane until the user decides otherwise. A hidden column takes no room.
+global Geo {
+    pure public function stretch(col: ColumnInfo) -> float {
+        return !col.visible || col.fixed > 0 ? 0 : col.width > 0 ? col.width : 160;
+    }
+    pure public function min(col: ColumnInfo) -> length {
+        return col.visible ? col.min * 1px : 0px;
+    }
+    pure public function max(col: ColumnInfo) -> length {
+        return !col.visible ? 0px : col.fixed > 0 ? col.fixed * 1px : 100000px;
+    }
+    // Titles and cells must start from the same size, or their columns drift apart.
+    pure public function preferred(col: ColumnInfo) -> length {
+        return col.visible && col.fixed > 0 ? col.fixed * 1px : 0px;
+    }
+}
+
+/// Where the guide line is while a column border is being dragged (window coordinates).
+global ResizeState {
+    in-out property <bool> active;
+    in-out property <length> guide-x;
+}
+
+/// The border at the right edge of a column title. Drag it to change the column's width (a line shows where the
+/// border will be, and the width is applied when the mouse is let go); double-click it to give the width back to
+/// the layout.
+component ResizeHandle inherits TouchArea {
+    in property <ColumnInfo> info;
+    in property <length> current;
+    in property <length> cell-left;
+    private property <length> start;
+    private property <length> proposed: Math.clamp(root.start + (root.mouse-x - root.pressed-x), root.info.narrowest * 1px, root.info.widest * 1px);
+    width: 9px;
+    mouse-cursor: MouseCursor.col-resize;
+    pointer-event(event) => {
+        if event.button != PointerEventButton.left {
+            return;
+        }
+        if event.kind == PointerEventKind.down {
+            root.start = root.current;
+            ResizeState.guide-x = root.cell-left + root.current;
+            ResizeState.active = true;
+        } else if event.kind == PointerEventKind.up {
+            ResizeState.active = false;
+            // A click that did not move the border must not turn a flexible column into a fixed one.
+            if Math.abs(root.mouse-x - root.pressed-x) >= 2px {
+                VaultUi.resize-column(root.info.key, Math.round(root.proposed / 1px));
+            }
+        }
+    }
+    moved => {
+        if ResizeState.active {
+            ResizeState.guide-x = root.cell-left + root.proposed;
+        }
+    }
+    double-clicked => { VaultUi.resize-column(root.info.key, 0); }
+    Rectangle {
+        x: parent.width - 1px;
+        y: 8px;
+        width: 1px;
+        height: parent.height - 16px;
+        background: root.has-hover || root.pressed ? Theme.accent : Theme.line;
+    }
+}
 
 /// A column title that sorts the table when clicked.
 component HeaderCell inherits Rectangle {
-    in property <string> text;
-    in property <string> key;
+    in property <ColumnInfo> info;
+    private property <string> key: root.info.sortable ? root.info.key : "";
     private property <bool> sorted: VaultUi.sort-key == root.key;
     background: ta.has-hover && root.key != "" ? Theme.hover : transparent;
     HorizontalLayout {
@@ -16,7 +83,7 @@ component HeaderCell inherits Rectangle {
         padding-right: 6px;
         spacing: 4px;
         Text {
-            text: root.text;
+            text: root.info.title;
             font-size: 11px;
             font-weight: 700;
             color: root.sorted ? Theme.accent-text : Theme.muted;
@@ -36,6 +103,13 @@ component HeaderCell inherits Rectangle {
         enabled: root.key != "";
         mouse-cursor: MouseCursor.pointer;
         clicked => { VaultUi.sort-by(root.key); }
+    }
+    ResizeHandle {
+        x: root.width - self.width;
+        height: root.height;
+        info: root.info;
+        current: root.width;
+        cell-left: root.absolute-position.x;
     }
 }
 
@@ -115,8 +189,13 @@ component TableRow inherits Rectangle {
             : Theme.text;
     }
     height: 42px;
-    background: item.selected ? Theme.accent-soft : transparent;
+    // A row is as wide as the columns need, which is more than the pane when the table scrolls sideways.
+    private property <length> span: Math.max(root.width, VaultUi.table-min-width * 1px);
+    // (An element with no x is centred in its parent, so these say where they start.)
+    Rectangle { x: 0px; width: root.span; background: item.selected ? Theme.accent-soft : transparent; }
     HorizontalLayout {
+        x: 0px;
+        width: root.span;
         Rectangle {
             width: 44px;
             PvCheck {
@@ -133,9 +212,10 @@ component TableRow inherits Rectangle {
             text: item.title == "" ? "(untitled)" : item.title;
             weight: 600;
             inset: 48px;
-            horizontal-stretch: 240;
-            preferred-width: 0px;
-            min-width: 200px;
+            horizontal-stretch: Geo.stretch(VaultUi.title-column);
+            preferred-width: Geo.preferred(VaultUi.title-column);
+            min-width: Geo.min(VaultUi.title-column);
+            max-width: Geo.max(VaultUi.title-column);
             menu(x, y) => { root.menu(x, y); }
             Monogram { letter: item.initial; color-index: item.color; size: 26px; x: 10px; y: (parent.height - self.height) / 2; }
         }
@@ -147,10 +227,10 @@ component TableRow inherits Rectangle {
             mono: col.key == "password";
             ink: root.ink-of(col.key);
             weight: col.key == "expires" && item.expires != "" ? 600 : 400;
-            min-width: !col.visible ? 0px : col.width > 0 ? 56px : 80px;
-            // Columns share the free space in proportion to their usual width, so the table always fills the pane.
-            preferred-width: 0px; // headers and cells must start from the same size, or their columns drift apart
-            horizontal-stretch: !col.visible ? 0 : col.width > 0 ? col.width : 160;
+            horizontal-stretch: Geo.stretch(col);
+            preferred-width: Geo.preferred(col);
+            min-width: Geo.min(col);
+            max-width: Geo.max(col);
             menu(x, y) => { root.menu(x, y); }
             if col.key == "password" && item.strength >= 0: Rectangle {
                 x: parent.width - 20px;
@@ -161,6 +241,8 @@ component TableRow inherits Rectangle {
                 background: Theme.strength-color(item.strength);
             }
         }
+        // Whatever the columns leave over, so the row menu stays at the right edge.
+        Rectangle { horizontal-stretch: 0.01; }
         Rectangle {
             width: 44px;
             PvIconButton {
@@ -177,7 +259,7 @@ component TableRow inherits Rectangle {
             }
         }
     }
-    HRule { y: parent.height - 1px; }
+    HRule { x: 0px; y: parent.height - 1px; width: root.span; }
 }
 
 export component TablePane inherits Rectangle {
@@ -224,38 +306,54 @@ export component TablePane inherits Rectangle {
             }
             HRule { y: parent.height - 1px; }
         }
-        // Column titles
+        // Column titles. They sit in a clipped strip and follow the list when it is scrolled sideways.
         Rectangle {
             height: 36px;
             background: Theme.raised;
+            clip: true;
             HorizontalLayout {
+                x: rows.content-x;
+                width: rows.content-width;
                 Rectangle { width: 44px; }
-                HeaderCell { text: "Title"; key: "title"; horizontal-stretch: 240; preferred-width: 0px; min-width: 200px; }
+                HeaderCell {
+                    info: VaultUi.title-column;
+                    horizontal-stretch: Geo.stretch(VaultUi.title-column);
+                    preferred-width: Geo.preferred(VaultUi.title-column);
+                    min-width: Geo.min(VaultUi.title-column);
+                    max-width: Geo.max(VaultUi.title-column);
+                }
                 for col in VaultUi.columns: HeaderCell {
                     visible: col.visible;
-                    text: col.title;
-                    key: col.sortable ? col.key : "";
-                    min-width: !col.visible ? 0px : col.width > 0 ? 56px : 80px;
-                    // Columns share the free space in proportion to their usual width, so the table always fills the pane.
-                    preferred-width: 0px; // headers and cells must start from the same size, or their columns drift apart
-            horizontal-stretch: !col.visible ? 0 : col.width > 0 ? col.width : 160;
+                    info: col;
+                    horizontal-stretch: Geo.stretch(col);
+                    preferred-width: Geo.preferred(col);
+                    min-width: Geo.min(col);
+                    max-width: Geo.max(col);
                 }
+                Rectangle { horizontal-stretch: 0.01; }
                 Rectangle { width: 44px; }
             }
             HRule { y: parent.height - 1px; }
         }
-        if VaultUi.rows.length == 0: VerticalLayout {
-            alignment: center;
-            spacing: 8px;
-            padding: 24px;
-            Icon { name: "shield"; size: 30px; color: Theme.muted; x: (parent.width - 48px - self.width) / 2; }
-            Text { text: VaultUi.empty-title; font-size: 14px; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
-            Text { text: VaultUi.empty-hint; font-size: 12px; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
-        }
-        if VaultUi.rows.length > 0: ListView {
-            for row in VaultUi.rows: TableRow {
-                item: row;
-                menu(x, y) => { root.menu(row.id, x, y); }
+        Rectangle {
+            vertical-stretch: 1;
+            rows := ListView {
+                width: parent.width;
+                height: parent.height;
+                // Wide enough for every column at its least; a narrower pane scrolls sideways.
+                content-width: Math.max(self.visible-width, VaultUi.table-min-width * 1px);
+                for row in VaultUi.rows: TableRow {
+                    item: row;
+                    menu(x, y) => { root.menu(row.id, x, y); }
+                }
+            }
+            if VaultUi.rows.length == 0: VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                padding: 24px;
+                Icon { name: "shield"; size: 30px; color: Theme.muted; x: (parent.width - 48px - self.width) / 2; }
+                Text { text: VaultUi.empty-title; font-size: 14px; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
+                Text { text: VaultUi.empty-hint; font-size: 12px; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
             }
         }
         // Quick actions for the selected entry
@@ -280,6 +378,15 @@ export component TablePane inherits Rectangle {
                 VerticalLayout { alignment: center; PvButton { text: "Edit"; icon: "edit"; kind: "primary"; height: 34px; clicked => { VaultUi.edit-entry(VaultUi.detail.id); } } }
             }
         }
+    }
+
+    // While a column border is dragged: where it will be.
+    if ResizeState.active: Rectangle {
+        x: ResizeState.guide-x - root.absolute-position.x - 1px;
+        y: 56px;
+        width: 2px;
+        height: root.height - 56px;
+        background: Theme.accent;
     }
 
     columns-popup := PopupWindow {
@@ -313,6 +420,7 @@ export component TablePane inherits Rectangle {
                 }
                 Rectangle { height: 4px; }
                 PvButton { text: "Back to usual columns"; kind: "ghost"; height: 30px; clicked => { VaultUi.reset-columns(); } }
+                PvButton { text: "Reset column widths"; kind: "ghost"; height: 30px; clicked => { VaultUi.reset-widths(); } }
             }
         }
     }

@@ -155,6 +155,40 @@ fn row(
 }
 
 /// The table's column list, as the app builds it: every optional column, `shown` ones visible.
+/// A column as the program describes it: `fixed` is the width the user dragged it to, 0 if none.
+fn column(
+    key: &str,
+    title: &str,
+    weight: i32,
+    sortable: bool,
+    visible: bool,
+    fixed: i32,
+) -> ColumnInfo {
+    ColumnInfo {
+        key: key.into(),
+        title: title.into(),
+        sortable,
+        visible,
+        width: weight,
+        fixed,
+        min: if fixed > 0 {
+            fixed
+        } else if key == "title" {
+            200
+        } else if weight > 0 {
+            56
+        } else {
+            80
+        },
+        narrowest: if key == "title" { 120 } else { 56 },
+        widest: 1200,
+    }
+}
+
+fn title_column(fixed: i32) -> ColumnInfo {
+    column("title", "Title", 240, true, true, fixed)
+}
+
 fn columns(shown: &[&str]) -> ModelRc<ColumnInfo> {
     let all = [
         ("username", "Username", 0, true),
@@ -173,12 +207,8 @@ fn columns(shown: &[&str]) -> ModelRc<ColumnInfo> {
     ];
     ModelRc::new(VecModel::from(
         all.iter()
-            .map(|(key, title, width, sortable)| ColumnInfo {
-                key: (*key).into(),
-                title: (*title).into(),
-                sortable: *sortable,
-                visible: shown.contains(key),
-                width: *width,
+            .map(|(key, title, width, sortable)| {
+                column(key, title, *width, *sortable, shown.contains(key), 0)
             })
             .collect::<Vec<_>>(),
     ))
@@ -407,6 +437,8 @@ fn open_vault(ui: &AppWindow, view: ViewMode, selected: &str) {
     v.set_count_text("12 entries · sorted by Title".into());
     v.set_rows(ModelRc::new(VecModel::from(sample_rows(selected))));
     v.set_columns(columns(&USUAL_COLUMNS));
+    v.set_title_column(title_column(0));
+    v.set_table_min_width(88 + 200 + 80 + 56 + 80 + 56 + 56 + 56);
     v.set_view(view);
     v.set_has_detail(!selected.is_empty());
     v.set_detail(sample_detail());
@@ -874,5 +906,170 @@ fn the_drawer_is_put_away_when_the_window_grows() {
     assert!(
         !v.get_sidebar_drawer(),
         "the drawer is still open in a wide window"
+    );
+}
+
+// ---- table columns: dragging their borders ------------------------------------------------------------
+
+use std::{cell::RefCell, rc::Rc};
+
+/// Presses at `from`, drags to `to` in a few steps, and lets go. Returns a picture taken just before letting go.
+fn drag(h: &Headless, from: (f32, f32), to: (f32, f32)) -> vault_ui::testing::Picture {
+    let at = |x: f32, y: f32| LogicalPosition::new(x, y);
+    let window = h.window();
+    window.dispatch_event(WindowEvent::PointerMoved {
+        position: at(from.0, from.1),
+    });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: at(from.0, from.1),
+        button: PointerEventButton::Left,
+    });
+    for step in 1..=4_u8 {
+        let t = f32::from(step) / 4.0;
+        window.dispatch_event(WindowEvent::PointerMoved {
+            position: at(from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t),
+        });
+    }
+    let during = h.render();
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: at(to.0, to.1),
+        button: PointerEventButton::Left,
+    });
+    h.tick();
+    during
+}
+
+/// What `table_with_title` gives back: the window, the interface, the widths it was asked to give columns
+/// (key and pixels), and the first picture of the table.
+type TableUnderTest = (
+    Headless,
+    AppWindow,
+    Rc<RefCell<Vec<(String, i32)>>>,
+    vault_ui::testing::Picture,
+);
+
+/// A wide window in table view whose Title column is `title` pixels wide. The pane starts at x = 236 (the
+/// sidebar), the tick boxes take 44, so the Title column spans x = 280 ..= 280 + `title`; its titles are at y = 130.
+fn table_with_title(title: i32) -> TableUnderTest {
+    let (h, ui) = window(1280, 800);
+    open_vault(&ui, ViewMode::Table, "e2");
+    let v = ui.global::<VaultUi>();
+    v.set_title_column(title_column(title));
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let s = Rc::clone(&seen);
+    v.on_resize_column(move |key, width| s.borrow_mut().push((key.to_string(), width)));
+    // The first picture of the table, to compare later ones with (a picture taken when nothing has changed is blank).
+    let first = h.render();
+    (h, ui, seen, first)
+}
+
+#[test]
+fn dragging_a_column_border_shows_a_guide_and_reports_the_new_width() {
+    let (h, _ui, seen, before) = table_with_title(300);
+    before.save_for_review("table-resize-before");
+    // The border is at the right edge of the Title column: x = 280 + 300.
+    let during = drag(&h, (576.0, 130.0), (676.0, 130.0));
+    during.save_for_review("table-resize-during");
+    // 100 px to the right of where it was pressed: the Title column becomes 400 px wide.
+    assert_eq!(*seen.borrow(), [("title".to_owned(), 400)]);
+    // The guide line is drawn at the new border (x = 280 + 400) while the mouse is down, and is gone afterwards.
+    assert_ne!(
+        during.at(680, 400),
+        before.at(680, 400),
+        "no guide line while dragging"
+    );
+    assert_eq!(
+        h.render().at(680, 400),
+        before.at(680, 400),
+        "the guide line stays after letting go"
+    );
+}
+
+#[test]
+fn a_column_cannot_be_dragged_narrower_than_its_least() {
+    let (h, _ui, seen, _first) = table_with_title(300);
+    let _ = drag(&h, (576.0, 130.0), (300.0, 130.0));
+    // The Title column keeps at least 120 px.
+    assert_eq!(*seen.borrow(), [("title".to_owned(), 120)]);
+}
+
+#[test]
+fn a_click_on_a_border_changes_nothing_and_a_double_click_hands_the_width_back() {
+    let (h, _ui, seen, _first) = table_with_title(300);
+    click(&h, 576.0, 130.0);
+    assert!(
+        seen.borrow().is_empty(),
+        "a click that moved nothing resized the column"
+    );
+    click(&h, 576.0, 130.0);
+    click(&h, 576.0, 130.0);
+    // Two quick clicks are a double-click: the width goes back to the layout (0).
+    let seen = seen.borrow();
+    assert!(
+        seen.iter()
+            .all(|(key, width)| key == "title" && *width == 0),
+        "{seen:?}"
+    );
+}
+
+#[test]
+fn columns_with_chosen_widths_keep_them_and_a_wide_table_scrolls_sideways() {
+    let (h, ui) = window(1280, 800);
+    open_vault(&ui, ViewMode::Table, "e2");
+    let v = ui.global::<VaultUi>();
+    // Title 300, Username 260, Password 140, Address 500, Group 120, Expires 90, Modified 110, plus the 88 on the sides.
+    v.set_title_column(title_column(300));
+    let shown = [
+        "username", "password", "url", "group", "expires", "modified",
+    ];
+    let widths = [("username", 260), ("url", 500)];
+    let all = columns(&shown);
+    let model: Vec<ColumnInfo> = slint::Model::iter(&all)
+        .map(|c| {
+            let fixed = widths
+                .iter()
+                .find(|w| w.0 == c.key.as_str())
+                .map_or(0, |w| w.1);
+            if fixed > 0 {
+                column(&c.key, &c.title, c.width, c.sortable, c.visible, fixed)
+            } else {
+                c
+            }
+        })
+        .collect();
+    v.set_columns(ModelRc::new(VecModel::from(model)));
+    v.set_table_min_width(88 + 300 + 260 + 56 + 500 + 56 + 56 + 56);
+    let picture = h.render();
+    picture.save_for_review("table-scrolls-sideways");
+    assert!(picture.distinct_colours() > 8);
+
+    // Scrolling the list sideways carries the column titles with it, so they stay over their columns.
+    h.window().dispatch_event(WindowEvent::PointerScrolled {
+        position: LogicalPosition::new(700.0, 300.0),
+        delta_x: -400.0,
+        delta_y: 0.0,
+    });
+    let scrolled = h.render();
+    scrolled.save_for_review("table-scrolled-sideways");
+    // The selected row's highlight reaches past where the pane ended before scrolling (it is as wide as the columns).
+    assert_ne!(
+        scrolled.at(1200, 194),
+        scrolled.at(1200, 152),
+        "the selected row stops short"
+    );
+    // The first column in view is Username: its title and its cells start at the same x.
+    let first_ink = |y: std::ops::Range<u32>| {
+        (252..500).find(|x| {
+            y.clone().any(|y| {
+                let c = scrolled.at(*x, y);
+                c[0] < 170 && c[1] < 170 && c[2] < 170
+            })
+        })
+    };
+    let title = first_ink(120..140).expect("no column title in view");
+    let cell = first_ink(160..178).expect("no cell in view");
+    assert!(
+        title.abs_diff(cell) <= 3,
+        "the titles are at {title} and the cells at {cell}"
     );
 }

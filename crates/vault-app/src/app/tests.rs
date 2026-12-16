@@ -1381,6 +1381,106 @@ fn table_columns_are_chosen_in_the_table_and_remembered() {
     check.join().unwrap();
 }
 
+/// The width the user gave a column in the table (0: it shares the free space), by key; "title" is the Title column.
+fn fixed_width(e: &Env, key: &str) -> i32 {
+    if key == "title" {
+        return e.vault().get_title_column().fixed;
+    }
+    e.vault()
+        .get_columns()
+        .iter()
+        .find(|c| c.key == key)
+        .unwrap()
+        .fixed
+}
+
+#[test]
+fn dragged_column_widths_reach_the_table_and_are_remembered() {
+    let dir = scratch("widths");
+    {
+        let e = env_in(dir.clone(), Rc::new(Cell::new(START)));
+        e.create_vault();
+        e.add("Mail", "me", "pw-1");
+        let usual = e.vault().get_table_min_width();
+        assert_eq!(fixed_width(&e, "url"), 0, "no column starts out fixed");
+        e.vault().invoke_resize_column("url".into(), 320);
+        e.vault().invoke_resize_column("title".into(), 10);
+        e.vault().invoke_resize_column("no-such-column".into(), 300);
+        assert_eq!(fixed_width(&e, "url"), 320);
+        assert_eq!(
+            fixed_width(&e, "title"),
+            120,
+            "the Title column keeps some room"
+        );
+        // A fixed column's least width is the width itself, and the table needs room for it.
+        let url = e
+            .vault()
+            .get_columns()
+            .iter()
+            .find(|c| c.key == "url")
+            .unwrap();
+        assert_eq!((url.min, url.narrowest), (320, 56));
+        assert_eq!(e.vault().get_title_column().min, 120);
+        assert_eq!(
+            e.vault().get_table_min_width(),
+            usual - 80 + 320 - 200 + 120
+        );
+        // Hiding the column leaves the width alone, so it is there when the column comes back.
+        e.vault().invoke_toggle_column("url".into());
+        e.vault().invoke_toggle_column("url".into());
+        assert_eq!(fixed_width(&e, "url"), 320);
+        // Sorting, which refreshes the rows, keeps the widths too.
+        e.vault().invoke_sort_by("created".into());
+        assert_eq!(fixed_width(&e, "url"), 320);
+        e.lock();
+    }
+    let check = std::thread::spawn(move || {
+        let e = env_in(dir, Rc::new(Cell::new(START)));
+        {
+            // (Not kept past this block: a borrowed app ignores the interface's callbacks.)
+            let app = e.app.borrow();
+            let s = &app.settings;
+            assert_eq!((s.column_width("url"), s.column_width("title")), (320, 120));
+            assert_eq!(s.column_width("no-such-column"), 0);
+        }
+        e.unlock(PASSPHRASE);
+        assert_eq!(
+            e.screen(),
+            Screen::Vault,
+            "{}",
+            e.ui.global::<Gate>().get_error()
+        );
+        assert_eq!(
+            fixed_width(&e, "url"),
+            320,
+            "the table starts with the saved widths"
+        );
+    });
+    check.join().unwrap();
+}
+
+#[test]
+fn column_widths_can_be_handed_back_one_at_a_time_or_all_at_once() {
+    let e = env("widths-reset");
+    e.create_vault();
+    for (key, width) in [("url", 300), ("group", 200), ("title", 400)] {
+        e.vault().invoke_resize_column(key.into(), width);
+    }
+    // Zero hands one column back to the layout (this is what double-clicking a border does).
+    e.vault().invoke_resize_column("url".into(), 0);
+    assert_eq!(fixed_width(&e, "url"), 0);
+    assert_eq!(fixed_width(&e, "group"), 200);
+    e.vault().invoke_reset_widths();
+    assert_eq!(fixed_width(&e, "group"), 0);
+    assert_eq!(fixed_width(&e, "title"), 0);
+    // "Back to usual columns" gives the widths back as well as the choice of columns.
+    e.vault().invoke_resize_column("notes".into(), 500);
+    e.vault().invoke_toggle_column("notes".into());
+    e.vault().invoke_reset_columns();
+    assert_eq!(fixed_width(&e, "notes"), 0);
+    assert!(e.app.borrow().settings.table_widths.is_empty());
+}
+
 #[test]
 fn going_back_to_the_usual_columns_works() {
     let e = env("columns-reset");

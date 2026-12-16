@@ -549,6 +549,8 @@ pub fn install(app: &Rc<RefCell<App>>, ui: &AppWindow) {
     on!(VaultUi, on_sort_by, |a, k| a.sort_by(&k));
     on!(VaultUi, on_toggle_column, |a, k| a.toggle_column(&k));
     on!(VaultUi, on_reset_columns, |a| a.reset_columns());
+    on!(VaultUi, on_resize_column, |a, k, w| a.resize_column(&k, w));
+    on!(VaultUi, on_reset_widths, |a| a.reset_widths());
     on!(VaultUi, on_row_clicked, |a, id, ctrl, shift| a
         .row_clicked(&id, ctrl, shift));
     on!(VaultUi, on_row_activated, |a, id| a.copy(&id, "password"));

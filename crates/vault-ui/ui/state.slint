@@ -58,8 +58,15 @@ export struct ColumnInfo {
     title: string,
     sortable: bool,
     visible: bool,
-    /// Fixed width in pixels, or 0 to share the free space.
+    /// The usual share of the free space, as a weight (0 when it has no particular share).
     width: int,
+    /// The width in pixels the user dragged the column to, or 0 to share the free space with the others.
+    fixed: int,
+    /// The least width the table lays the column out at.
+    min: int,
+    /// How narrow and how wide the column can be dragged.
+    narrowest: int,
+    widest: int,
 }
 
 export struct CustomRow {
@@ -214,8 +221,15 @@ export global VaultUi {
     in property <bool> sort-descending: false;
     /// Every optional column, with whether it is shown.
     in property <[ColumnInfo]> columns;
+    /// The Title column, which is always shown and sits in front of the others.
+    in property <ColumnInfo> title-column;
+    /// The width in pixels the table needs to show every column at its least; a narrower pane scrolls sideways.
+    in property <int> table-min-width;
     callback toggle-column(string);
     callback reset-columns();
+    /// A column was dragged to a width in pixels (0: back to sharing the free space). `title` is the Title column.
+    callback resize-column(string, int);
+    callback reset-widths();
     in property <int> selected-count;
     in property <bool> in-bin;
 

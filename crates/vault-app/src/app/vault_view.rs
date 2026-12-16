@@ -16,27 +16,75 @@ use zeroize::Zeroizing;
 use super::gate::store_error;
 use super::{App, OpenVault, Prompt, State, choice, nav_item};
 use crate::browse::{self, GroupNames, Nav, Selection, Sort, SortKey};
-use crate::settings::{DEFAULT_COLUMNS, TABLE_COLUMNS};
+use crate::settings::{
+    DEFAULT_COLUMNS, Settings, TABLE_COLUMNS, TITLE_COLUMN, WIDEST_COLUMN, auto_min_width,
+    narrowest,
+};
 use crate::{strength, timefmt};
 
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// What the table needs to know about one column.
+fn column_info(
+    settings: &Settings,
+    key: &str,
+    title: &str,
+    weight: i32,
+    sortable: bool,
+    visible: bool,
+) -> vault_ui::ColumnInfo {
+    let int = |n: u32| i32::try_from(n).unwrap_or(i32::MAX);
+    let fixed = settings.column_width(key);
+    vault_ui::ColumnInfo {
+        key: key.into(),
+        title: title.into(),
+        sortable,
+        visible,
+        width: weight,
+        fixed: int(fixed),
+        min: int(if fixed > 0 {
+            fixed
+        } else {
+            auto_min_width(key)
+        }),
+        narrowest: int(narrowest(key)),
+        widest: int(WIDEST_COLUMN),
+    }
+}
+
 /// Every optional column with whether it is shown.
-fn columns_model(settings: &crate::settings::Settings) -> ModelRc<vault_ui::ColumnInfo> {
+fn columns_model(settings: &Settings) -> ModelRc<vault_ui::ColumnInfo> {
     ModelRc::new(VecModel::from(
         TABLE_COLUMNS
             .iter()
-            .map(|(key, title, width, sortable)| vault_ui::ColumnInfo {
-                key: (*key).into(),
-                title: (*title).into(),
-                sortable: *sortable,
-                visible: settings.shows_column(key),
-                width: *width,
+            .map(|(key, title, weight, sortable)| {
+                column_info(
+                    settings,
+                    key,
+                    title,
+                    *weight,
+                    *sortable,
+                    settings.shows_column(key),
+                )
             })
             .collect::<Vec<_>>(),
     ))
+}
+
+/// Gives the table its columns, the Title column, and the width it needs, all from the settings.
+fn push_columns(v: &VaultUi<'_>, settings: &Settings) {
+    v.set_columns(columns_model(settings));
+    v.set_title_column(column_info(
+        settings,
+        TITLE_COLUMN,
+        "Title",
+        240,
+        true,
+        true,
+    ));
+    v.set_table_min_width(i32::try_from(settings.table_min_width()).unwrap_or(i32::MAX));
 }
 
 fn entry_row(r: &browse::Row, selected: bool, strength: i32) -> EntryRow {
@@ -163,7 +211,6 @@ impl App {
 
     pub(crate) fn refresh_rows(&mut self) {
         let now = self.now();
-        let columns = columns_model(&self.settings);
         let State::Open(ov) = &mut self.state else {
             return;
         };
@@ -236,7 +283,7 @@ impl App {
             v.set_total(i32::try_from(live_total).unwrap_or(i32::MAX));
             v.set_in_bin(in_bin);
             v.set_sort_key(sort_key.into());
-            v.set_columns(columns);
+            push_columns(&v, &self.settings);
             v.set_sort_descending(descending);
             v.set_selected_count(selected);
         });
@@ -351,16 +398,29 @@ impl App {
     pub(crate) fn toggle_column(&mut self, key: &str) {
         self.settings.toggle_column(key);
         self.save_settings();
-        let columns = columns_model(&self.settings);
-        self.with_ui(|ui| ui.global::<VaultUi>().set_columns(columns));
+        self.with_ui(|ui| push_columns(&ui.global::<VaultUi>(), &self.settings));
     }
 
     /// Goes back to the usual columns.
     pub(crate) fn reset_columns(&mut self) {
         self.settings.table_columns = DEFAULT_COLUMNS.iter().map(|c| (*c).to_owned()).collect();
+        self.settings.reset_column_widths();
         self.save_settings();
-        let columns = columns_model(&self.settings);
-        self.with_ui(|ui| ui.global::<VaultUi>().set_columns(columns));
+        self.with_ui(|ui| push_columns(&ui.global::<VaultUi>(), &self.settings));
+    }
+
+    /// Remembers the width the user dragged a column to (0: back to sharing the free space).
+    pub(crate) fn resize_column(&mut self, key: &str, pixels: i32) {
+        self.settings.set_column_width(key, pixels);
+        self.save_settings();
+        self.with_ui(|ui| push_columns(&ui.global::<VaultUi>(), &self.settings));
+    }
+
+    /// Every column goes back to sharing the free space.
+    pub(crate) fn reset_widths(&mut self) {
+        self.settings.reset_column_widths();
+        self.save_settings();
+        self.with_ui(|ui| push_columns(&ui.global::<VaultUi>(), &self.settings));
     }
 
     pub(crate) fn sort_by(&mut self, key: &str) {
