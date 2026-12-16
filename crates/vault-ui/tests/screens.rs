@@ -11,9 +11,9 @@
 
 use slint::{ComponentHandle, ModelRc, VecModel};
 use vault_ui::{
-    AppWindow, ChangeMaster, Choice, Confirm, Create, ColumnInfo, CustomRow, DetailData, Editor, EntryRow,
-    Gate, Generator, GroupPicker, NavItem, Notice, Picker, PickerItem, Prefs, Preset, RecentVault,
-    Screen, Shell, Theme, VaultUi, ViewMode, testing::Headless,
+    AppWindow, ChangeMaster, Choice, ColumnInfo, Confirm, Create, CustomRow, DetailData, Editor,
+    EntryRow, Gate, Generator, GroupPicker, NavItem, Notice, Picker, PickerItem, Prefs, Preset,
+    RecentVault, Screen, Shell, Theme, VaultUi, ViewMode, testing::Headless,
 };
 
 fn window(width: u32, height: u32) -> (Headless, AppWindow) {
@@ -148,7 +148,11 @@ fn row(
         strength,
         tags: if fav { "work, 2fa".into() } else { "".into() },
         created: "3 Mar 2026".into(),
-        notes: if totp { "Recovery codes are in the safe.".into() } else { "".into() },
+        notes: if totp {
+            "Recovery codes are in the safe.".into()
+        } else {
+            "".into()
+        },
         attachments: i32::from(fav),
     }
 }
@@ -183,7 +187,9 @@ fn columns(shown: &[&str]) -> ModelRc<ColumnInfo> {
     ))
 }
 
-const USUAL_COLUMNS: [&str; 6] = ["username", "password", "url", "group", "expires", "modified"];
+const USUAL_COLUMNS: [&str; 6] = [
+    "username", "password", "url", "group", "expires", "modified",
+];
 
 fn sample_rows(selected: &str) -> Vec<EntryRow> {
     let mut rows = vec![
@@ -435,8 +441,19 @@ fn vault_table_view() {
     // Every column on, in a narrow window, and just the essentials.
     let v = ui.global::<VaultUi>();
     v.set_columns(columns(&[
-        "username", "password", "url", "group", "tags", "totp", "strength", "expires", "modified",
-        "created", "notes", "attachments", "favourite",
+        "username",
+        "password",
+        "url",
+        "group",
+        "tags",
+        "totp",
+        "strength",
+        "expires",
+        "modified",
+        "created",
+        "notes",
+        "attachments",
+        "favourite",
     ]));
     shot(&h, "vault-table-all-columns");
     v.set_columns(columns(&["username"]));
@@ -649,7 +666,9 @@ fn the_table_fills_a_wide_window_whatever_the_columns() {
     v.set_rows(ModelRc::new(VecModel::from(Vec::<EntryRow>::new())));
     v.set_in_bin(true);
     let sets: [&[&str]; 2] = [
-        &["username", "password", "url", "group", "tags", "strength", "expires", "notes"],
+        &[
+            "username", "password", "url", "group", "tags", "strength", "expires", "notes",
+        ],
         &["password", "group", "expires"],
     ];
     for (i, shown) in sets.iter().enumerate() {

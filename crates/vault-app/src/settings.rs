@@ -32,7 +32,9 @@ pub const TABLE_COLUMNS: [(&str, &str, i32, bool); 13] = [
 ];
 
 /// The columns shown until the user chooses others.
-pub const DEFAULT_COLUMNS: [&str; 6] = ["username", "password", "url", "group", "expires", "modified"];
+pub const DEFAULT_COLUMNS: [&str; 6] = [
+    "username", "password", "url", "group", "expires", "modified",
+];
 
 /// The choices offered for "lock after being idle", in seconds. 0 means never.
 pub const AUTO_LOCK_SECONDS: [u32; 6] = [60, 120, 300, 900, 1800, 0];

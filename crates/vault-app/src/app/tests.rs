@@ -966,7 +966,11 @@ fn settings_are_applied_and_remembered() {
         assert_eq!(e.ui.global::<vault_ui::Theme>().get_mode(), 2);
         let t = e.ui.global::<vault_ui::Theme>();
         assert_eq!(
-            (t.get_light_style(), t.get_dark_style(), t.get_accent_index()),
+            (
+                t.get_light_style(),
+                t.get_dark_style(),
+                t.get_accent_index()
+            ),
             (1, 3, 4),
             "styles and accent are remembered"
         );
@@ -1302,6 +1306,8 @@ fn going_back_to_the_usual_columns_works() {
         .collect();
     assert_eq!(
         shown,
-        ["username", "password", "url", "group", "expires", "modified"]
+        [
+            "username", "password", "url", "group", "expires", "modified"
+        ]
     );
 }
