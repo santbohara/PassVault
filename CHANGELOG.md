@@ -7,7 +7,19 @@ tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
+Adds start at sign-in, installers and packages, more themes, a choice of table columns and a shortcuts
+page, and fixes buttons that needed a second click.
+
 ### Added
+- **Themes.** Settings > Appearance offers light styles (default, soft, high contrast), dark styles
+  (default, dimmed, midnight, high contrast) and six accent colours.
+- **Keyboard shortcuts** are listed in Settings > Keyboard shortcuts.
+- **Table columns.** The table view can show up to 13 optional columns, chosen in the table and
+  remembered; they fill a wide window.
+- A hint in Settings where the window system cannot report minimising (Wayland), so "lock when
+  minimised" cannot work there.
 - **Start when I sign in.** A new switch in Settings > Window and tray opens PassVault each time you log
   in to your computer (combine it with "Start minimised" to keep it in the tray, locked). It writes only
   to your own startup list: an autostart entry on Linux, a launch agent on macOS and a `Run` value for
@@ -15,6 +27,14 @@ tag as the GitHub Release notes.
 - **Installers.** Releases now include a Windows installer (`…-setup.exe`, per user, with an uninstaller
   and an optional start-at-sign-in choice) and Linux `.deb`, `.rpm` and `.AppImage` files for x86-64 and arm64.
   The `.zip` and `.tar.gz` archives stay. Uninstalling never deletes vaults or settings.
+
+### Fixed
+- Buttons, switches and selection pills no longer need a second click; the pills have proper spacing.
+- Password-field buttons are centred; the notes box of a new entry is shorter; the first window is
+  smaller and a returning user is asked to unlock directly.
+- Drop-down lists and menus close when the window is resized instead of staying in the old place.
+- The taskbar icon and application id match the tray icon on Linux.
+- A smaller release binary (size-optimised build).
 
 ## [0.1.1] - 2026-12-16
 
