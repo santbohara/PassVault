@@ -64,7 +64,8 @@ and comes with the `pvault` command-line tool. The programs are not code-signed 
 
 ### Known limits
 - Not code-signed. Windows SmartScreen and macOS Gatekeeper warn on first start; check the download
-  against `SHA256SUMS` and its attestation.
+  against `SHA256SUMS`. Releases made from a public repository also carry a build-provenance
+  attestation.
 - macOS ships as a plain program, not an `.app`, and the Windows program has no icon of its own.
 - Not yet in the application: a password health report, renaming or deleting groups, attachments, locking
   when the computer sleeps, opening addresses in a browser (the address is copied instead), and screen

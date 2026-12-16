@@ -29,7 +29,7 @@ Tags containing a hyphen (`v0.5.0-rc.1`, `v0.2.0-beta.1`) are published as **pre
 |---|---|---|
 | **verify** | Checks the tag equals the version in `Cargo.toml`; runs fmt, clippy, tests, `cargo deny`, `cargo audit`; extracts notes from `CHANGELOG.md`. | the tag and version differ, a check fails, or the notes are missing |
 | **build** | `cargo build --release --locked` of the desktop app (`passvault`) and the command line tool (`pvault`) for Windows x64, Linux x64, Linux arm64 and macOS arm64; prints the binary sizes; packages each (`.zip` on Windows, `.tar.gz` elsewhere); runs `selftest` on the freshly built `pvault`. | a build fails or the smoke test fails |
-| **publish** | Writes `SHA256SUMS`, creates build-provenance attestations, creates the GitHub Release with the files and notes. | any earlier stage failed (nothing is published) |
+| **publish** | Writes `SHA256SUMS`, creates build-provenance attestations (only when the repository is public, see below), creates the GitHub Release with the files and notes. | any earlier stage failed (nothing is published) |
 
 Only first-party GitHub actions (`actions/*`) are used, each pinned to a commit SHA. The release is
 created with the `gh` CLI that is preinstalled on GitHub's runners; there is no third-party release
@@ -63,6 +63,11 @@ sha256sum --check --ignore-missing SHA256SUMS
 # 2. Provenance: the file was built by this repository's release workflow
 gh attestation verify <downloaded-file> --repo santbohara/PassVault
 ```
+
+Step 2 works only for releases that have an attestation. GitHub does not offer attestations for private
+repositories owned by a user, so the workflow skips that step there and adds a line to the release notes
+saying so. A release made while the repository is private has the checksums only; later releases made after
+it becomes public have both.
 
 ## Unsigned binaries (v0.x)
 

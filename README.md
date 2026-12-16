@@ -25,8 +25,8 @@ Written in Rust for Windows, Linux and macOS. A modern take on the idea behind K
 ## Getting it
 
 Download the archive for your system from the [Releases](../../releases) page (Windows, Linux and macOS),
-unpack it and run `passvault`. Each release lists checksums (`SHA256SUMS`) and build attestations; how to
-check them, and why Windows and macOS warn about unsigned programs, is in
+unpack it and run `passvault`. Each release lists checksums (`SHA256SUMS`), and releases made from a public repository also carry build
+attestations; how to check them, and why Windows and macOS warn about unsigned programs, is in
 [`docs/RELEASING.md`](docs/RELEASING.md). To keep the settings next to the program instead of in your user
 folder, put an empty file called `portable.flag` beside it.
 
