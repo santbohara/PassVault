@@ -7,6 +7,11 @@ tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
+Adds a choice of row density, starts the sidebar closed, keeps the window in the middle of the screen,
+and gives the Windows taskbar button its icon.
+
 ### Added
 - **List density.** Choose how much room each entry takes, like the display density of a mail client:
   *Default* (the rows as they were), *Comfortable* (taller, more air) or *Compact* (tight rows, title and
@@ -190,7 +195,8 @@ First tagged build. Foundations only; there is no graphical application yet.
   `SHA256SUMS` and build-provenance attestations.
 - Project documents: plan, threat model, releasing guide, security policy, GPL-3.0-only license.
 
-[Unreleased]: https://github.com/santbohara/PassVault/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/santbohara/PassVault/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/santbohara/PassVault/releases/tag/v0.3.0
 [0.2.1]: https://github.com/santbohara/PassVault/releases/tag/v0.2.1
 [0.2.0]: https://github.com/santbohara/PassVault/releases/tag/v0.2.0
 [0.1.1]: https://github.com/santbohara/PassVault/releases/tag/v0.1.1

@@ -5,7 +5,7 @@ A simple, fast, modern password manager that **never touches the network**.
 One encrypted file on your disk. No accounts, no sync, no cloud, no telemetry, no auto-update.
 Written in Rust for Windows, Linux and macOS. A modern take on the idea behind KeePass.
 
-> **Status: version 0.2.1 (0.1.0 was the first release with a desktop application).** It is early software: read the
+> **Status: version 0.3.0 (0.1.0 was the first release with a desktop application).** It is early software: read the
 > known limits in [`CHANGELOG.md`](CHANGELOG.md) before trusting it with passwords you cannot lose, and keep
 > a copy of your vault file. See [`PLAN.md`](PLAN.md) for the full feature list, decisions and roadmap, and
 > the clickable design mock-up linked at its top.
