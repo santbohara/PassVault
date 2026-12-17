@@ -9,7 +9,7 @@ use vault_core::{Entry, EntryId, Session, Timestamp};
 use vault_store::VaultFile;
 use vault_ui::{
     ChangeMaster, Confirm, CustomRow, DetailData, Editor, EntryRow, Generator, GroupPicker, Notice,
-    Picker, Prefs, Screen, VaultUi, ViewMode,
+    Picker, Prefs, RowDensity, Screen, VaultUi, ViewMode,
 };
 use zeroize::Zeroizing;
 
@@ -17,7 +17,7 @@ use super::gate::store_error;
 use super::{App, OpenVault, Prompt, State, choice, nav_item};
 use crate::browse::{self, GroupNames, Nav, Selection, Sort, SortKey};
 use crate::settings::{
-    DEFAULT_COLUMNS, Settings, TABLE_COLUMNS, TITLE_COLUMN, WIDEST_COLUMN, auto_min_width,
+    DEFAULT_COLUMNS, Density, Settings, TABLE_COLUMNS, TITLE_COLUMN, WIDEST_COLUMN, auto_min_width,
     narrowest,
 };
 use crate::{strength, timefmt};
@@ -392,6 +392,22 @@ impl App {
         self.settings.table_view = view == ViewMode::Table;
         self.save_settings();
         self.with_ui(|ui| ui.global::<VaultUi>().set_view(view));
+    }
+
+    /// The handle in the header opened or closed the sidebar: remember it for the next start.
+    pub(crate) fn remember_sidebar(&mut self, open: bool) {
+        if self.settings.sidebar_open != open {
+            self.settings.sidebar_open = open;
+            self.save_settings();
+        }
+    }
+
+    /// Chooses how tight the rows of the list and the table are, and remembers the choice.
+    pub(crate) fn pick_density(&mut self, index: i32) {
+        let density = Density::from_index(index);
+        self.settings.density = density;
+        self.save_settings();
+        self.with_ui(|ui| ui.global::<RowDensity>().set_mode(density.index()));
     }
 
     /// Shows or hides a table column and remembers the choice.

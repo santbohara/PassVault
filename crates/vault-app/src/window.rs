@@ -5,6 +5,11 @@
 //! had before, maximised or not; when the vault locks, it shrinks again. The decision ([`Memory::step`])
 //! is plain arithmetic with its own tests; [`Fitter`] carries it out on the real window.
 //!
+//! The window is also kept in the middle of the screen: when the program starts, when it is brought back from
+//! the tray or by a second copy, and whenever the size changes between the small and the full state.
+//! [`centred`] is the arithmetic; [`centre`] carries it out. (Wayland lets a program choose its size but not
+//! its place; the desktop decides, so there this does nothing.)
+//!
 //! What the window system does with these requests (a maximised window being restored, a size being
 //! honoured) can only be seen on a real window, not in the in-memory windows the tests use.
 
@@ -202,8 +207,111 @@ fn settle(
         window.set_size(LogicalSize::new(size.width, size.height));
         if maximize {
             window.set_maximized(true);
+        } else {
+            // A window that grew or shrank from its top-left corner would sit off-centre.
+            centre_with(&strong, Some(size));
         }
     });
+}
+
+/// Where the top-left corner of a window goes to sit in the middle of a monitor. All values are physical
+/// pixels. A window larger than the monitor is put at the monitor's corner rather than half off it.
+#[must_use]
+pub fn centred(monitor_origin: (i32, i32), monitor: (u32, u32), window: (u32, u32)) -> (i32, i32) {
+    let offset =
+        |monitor: u32, window: u32| i32::try_from(monitor.saturating_sub(window) / 2).unwrap_or(0);
+    (
+        monitor_origin.0.saturating_add(offset(monitor.0, window.0)),
+        monitor_origin.1.saturating_add(offset(monitor.1, window.1)),
+    )
+}
+
+/// Puts the window in the middle of the monitor it is on (or the main one, if that is not known).
+///
+/// A maximised or full-screen window already fills the screen and is left alone.
+pub fn centre(ui: &AppWindow) {
+    centre_with(ui, None);
+}
+
+/// Like [`centre`], for a window that is about to have this inner size. Some window systems only report a new
+/// size a moment after it was asked for, so the size to centre is worked out from the request, not read back.
+fn centre_with(ui: &AppWindow, inner: Option<Size>) {
+    let window = ui.window();
+    let scale = window.scale_factor();
+    let wanted = inner.map(|size| LogicalSize::new(size.width, size.height).to_physical(scale));
+    let _ = window.with_winit_window(|w| {
+        if w.is_maximized() || w.fullscreen().is_some() {
+            return;
+        }
+        let Some(monitor) = w.current_monitor().or_else(|| w.primary_monitor()) else {
+            return;
+        };
+        let outer = w.outer_size();
+        let outer = match wanted {
+            // The frame (title bar and borders) is what the window has on top of its inner size.
+            Some(inner) => {
+                let now = w.inner_size();
+                (
+                    inner.width + outer.width.saturating_sub(now.width),
+                    inner.height + outer.height.saturating_sub(now.height),
+                )
+            }
+            None => (outer.width, outer.height),
+        };
+        let origin = monitor.position();
+        let size = monitor.size();
+        let (x, y) = centred((origin.x, origin.y), (size.width, size.height), outer);
+        w.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
+    });
+}
+
+/// Whether the window system says the window is minimised (a hidden window is not).
+#[must_use]
+pub fn is_minimized(ui: &AppWindow) -> bool {
+    ui.window()
+        .with_winit_window(winit::window::Window::is_minimized)
+        .flatten()
+        .unwrap_or(false)
+}
+
+/// Gives Windows the picture for the window's button in the taskbar.
+///
+/// Windows keeps two icons per window: the small one in the title bar, which is what the interface's `icon`
+/// sets, and the big one that the taskbar and Alt+Tab draw. Nothing sets the big one unless the program asks,
+/// so the taskbar showed a blank button. Other window systems take the icon from the one set already (or, on
+/// Linux, from the desktop file), so there this does nothing.
+///
+/// The window system's own window exists only once the window is shown; call it after every `show()`.
+pub fn sync_taskbar_icon(ui: &AppWindow) {
+    #[cfg(windows)]
+    {
+        use winit::platform::windows::WindowExtWindows as _;
+        let icon = taskbar_icon(ui);
+        let _ = ui.window().with_winit_window(|w| w.set_taskbar_icon(icon));
+    }
+    #[cfg(not(windows))]
+    let _ = ui;
+}
+
+/// The taskbar picture as the window system wants it, made once.
+#[cfg(windows)]
+fn taskbar_icon(ui: &AppWindow) -> Option<winit::window::Icon> {
+    use std::cell::OnceCell;
+    thread_local! {
+        static ICON: OnceCell<Option<winit::window::Icon>> = const { OnceCell::new() };
+    }
+    ICON.with(|cell| {
+        cell.get_or_init(|| {
+            let pixels = ui.global::<Shell>().get_taskbar_icon().to_rgba8()?;
+            winit::window::Icon::from_rgba(
+                pixels.as_bytes().to_vec(),
+                pixels.width(),
+                pixels.height(),
+            )
+            .ok()
+        })
+        .clone()
+    })
 }
 
 /// Makes the window's title bar match the theme the user chose: light, dark, or (for "system") whatever
@@ -240,6 +348,30 @@ mod tests {
         width: 1400.0,
         height: 900.0,
     };
+
+    #[test]
+    fn a_window_is_centred_on_its_monitor() {
+        // A 1040 x 680 window on a 1920 x 1080 screen.
+        assert_eq!(centred((0, 0), (1920, 1080), (1040, 680)), (440, 200));
+        // Odd leftovers round down, so the window is never pushed past the middle.
+        assert_eq!(centred((0, 0), (1921, 1081), (1040, 680)), (440, 200));
+    }
+
+    #[test]
+    fn a_second_monitor_is_centred_on_its_own_area() {
+        // Monitors can sit left of or above the main one, so their origin may be negative.
+        assert_eq!(centred((1920, 0), (1280, 1024), (740, 560)), (2190, 232));
+        assert_eq!(
+            centred((-1600, -200), (1600, 900), (800, 600)),
+            (-1200, -50)
+        );
+    }
+
+    #[test]
+    fn a_window_larger_than_the_monitor_sits_at_its_corner() {
+        assert_eq!(centred((0, 0), (1024, 768), (1400, 900)), (0, 0));
+        assert_eq!(centred((100, 50), (1024, 768), (1400, 700)), (100, 84));
+    }
 
     #[test]
     fn only_the_gate_is_small() {

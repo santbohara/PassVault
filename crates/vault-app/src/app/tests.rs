@@ -1100,6 +1100,91 @@ fn settings_are_applied_and_remembered() {
 }
 
 #[test]
+fn a_new_install_starts_with_the_sidebar_closed_and_the_usual_rows() {
+    let e = env("fresh-look");
+    assert!(
+        !e.vault().get_sidebar_open(),
+        "the sidebar must start closed"
+    );
+    assert_eq!(e.ui.global::<vault_ui::RowDensity>().get_mode(), 0);
+}
+
+#[test]
+fn the_row_density_is_applied_at_once_and_remembered() {
+    let dir = scratch("density");
+    {
+        let e = env_in(dir.clone(), Rc::new(Cell::new(START)));
+        e.create_vault();
+        let density = e.ui.global::<vault_ui::RowDensity>();
+        e.vault().invoke_density_picked(2);
+        assert_eq!(
+            density.get_mode(),
+            2,
+            "the compact rows apply straight away"
+        );
+        e.vault().invoke_density_picked(1);
+        assert_eq!(density.get_mode(), 1);
+        // Nothing but a density from the interface's own menu can be stored: a wild number is "default".
+        e.vault().invoke_density_picked(40);
+        assert_eq!(density.get_mode(), 0);
+        e.vault().invoke_density_picked(2);
+        assert_eq!(
+            e.app.borrow().settings.density,
+            crate::settings::Density::Compact
+        );
+        e.lock();
+    }
+    // Slint allows one platform per thread, so the second start-up runs on its own thread.
+    std::thread::spawn(move || {
+        let e = env_in(dir, Rc::new(Cell::new(START)));
+        assert_eq!(
+            e.ui.global::<vault_ui::RowDensity>().get_mode(),
+            2,
+            "the density is back after a restart"
+        );
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
+fn the_sidebar_is_remembered_as_the_user_left_it() {
+    let dir = scratch("sidebar");
+    {
+        let e = env_in(dir.clone(), Rc::new(Cell::new(START)));
+        e.create_vault();
+        assert!(!e.vault().get_sidebar_open());
+        // The handle in the header sets the property and then tells the program.
+        e.vault().set_sidebar_open(true);
+        e.vault().invoke_sidebar_toggled(true);
+        assert!(e.app.borrow().settings.sidebar_open);
+        e.lock();
+    }
+    let again = dir.clone();
+    std::thread::spawn(move || {
+        let e = env_in(again, Rc::new(Cell::new(START)));
+        assert!(
+            e.vault().get_sidebar_open(),
+            "the sidebar was left open, so it is open"
+        );
+        e.unlock(PASSPHRASE);
+        e.vault().set_sidebar_open(false);
+        e.vault().invoke_sidebar_toggled(false);
+    })
+    .join()
+    .unwrap();
+    std::thread::spawn(move || {
+        let e = env_in(dir, Rc::new(Cell::new(START)));
+        assert!(
+            !e.vault().get_sidebar_open(),
+            "the sidebar was shut again, so it stays shut"
+        );
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
 fn recycle_bin_retention_is_stored_in_the_vault() {
     let e = env("retention");
     e.create_vault();

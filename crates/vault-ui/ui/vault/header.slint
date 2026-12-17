@@ -6,7 +6,7 @@ import { PvKey, VRule } from "../components/controls.slint";
 import { VaultUi, ViewMode } from "../state.slint";
 
 export component VaultHeader inherits Rectangle {
-    /// Whether the sidebar is showing, beside the list or floating over it.
+    /// Whether the sidebar is open beside the list.
     in property <bool> sidebar-shown: true;
     /// The handle for the sidebar was pressed.
     callback toggle-sidebar;

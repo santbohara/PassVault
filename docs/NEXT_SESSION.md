@@ -52,7 +52,9 @@ Commit identity used so far: the GitHub noreply address.
    the first tag. AppImage is built too with `appimagetool` 1.9.1 pinned by SHA-256
    (`packaging/linux/fetch-appimagetool.sh`); the tool was downloaded and hashed here but never run
    here, only CI runs it. The Windows exe has no embedded icon yet (needs an
-   `.ico`). Original item: Written, not yet run on GitHub. `release.yml` now builds `passvault` and `pvault`
+   `.ico`): the running window's taskbar button now gets its icon at run time
+   (`window::sync_taskbar_icon`, because winit's `set_window_icon` only sets the small title-bar icon),
+   but the `.exe` in Explorer and shortcuts to it still show the default icon until one is embedded. Original item: Written, not yet run on GitHub. `release.yml` now builds `passvault` and `pvault`
    in every archive (Linux archives also carry the desktop file and icon), and `ci.yml` has a `gui-build`
    job that builds both on Windows, Linux and macOS for pushes to `main` and "Run workflow", keeping them as
    `passvault-ci-<system>` artifacts for 7 days (see `RELEASING.md`). To do: push, watch the first run and

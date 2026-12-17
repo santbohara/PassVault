@@ -9,6 +9,8 @@
 //! Draws each screen with sample data and checks it is not blank. Set `PASSVAULT_SCREENSHOTS`=<folder> to
 //! also save the pictures and look at them.
 
+use std::{cell::RefCell, rc::Rc};
+
 use slint::{ComponentHandle, ModelRc, VecModel};
 use vault_ui::{
     AppWindow, ChangeMaster, Choice, ColumnInfo, Confirm, Create, CustomRow, DetailData, Editor,
@@ -893,6 +895,7 @@ fn the_window_asks_for_the_size_of_its_screen() {
 
 use slint::LogicalPosition;
 use slint::platform::{PointerEventButton, WindowEvent};
+use std::time::Duration;
 
 fn click(h: &Headless, x: f32, y: f32) {
     let position = LogicalPosition::new(x, y);
@@ -909,88 +912,121 @@ fn click(h: &Headless, x: f32, y: f32) {
     h.tick();
 }
 
+/// The sidebar slides for a moment; this waits until it has finished (the animation runs on the real clock).
+fn settle(h: &Headless) -> vault_ui::testing::Picture {
+    let _ = h.render();
+    std::thread::sleep(Duration::from_millis(350));
+    h.render()
+}
+
 /// The handle for the sidebar: the first thing in the header, 16 px in and centred in its 56 px height.
 const HANDLE: (f32, f32) = (32.0, 28.0);
 
 #[test]
-fn a_wide_window_shows_the_sidebar_and_the_handle_folds_it() {
+fn the_sidebar_starts_closed() {
     let (h, ui) = window(1280, 800);
     open_vault(&ui, ViewMode::List, "e2");
     let v = ui.global::<VaultUi>();
-    let docked = h.render();
-    docked.save_for_review("sidebar-wide-docked");
-    // The sidebar's background is the window's own; the list beside it is a different shade.
-    let in_sidebar = docked.at(120, 600);
-    let in_list = docked.at(236 + 150, 700);
+    assert!(!v.get_sidebar_open(), "the sidebar must start closed");
+    let closed = h.render();
+    closed.save_for_review("sidebar-closed");
+    // The list begins at the window's own left edge: the list's colour, not the sidebar's.
+    let list = closed.at(120, 700);
+    let page = closed.at(1200, 700);
+    assert_ne!(list, page, "the list and the detail panel look the same");
+    assert_eq!(closed.at(2, 700), list, "something is left of the list");
+}
+
+#[test]
+fn the_handle_slides_the_sidebar_open_beside_the_list_and_shut_again() {
+    let (h, ui) = window(1280, 800);
+    open_vault(&ui, ViewMode::List, "e2");
+    let v = ui.global::<VaultUi>();
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let t = Rc::clone(&told);
+    v.on_sidebar_toggled(move |open| t.borrow_mut().push(open));
+    let closed = h.render();
+
+    click(&h, HANDLE.0, HANDLE.1);
+    assert!(v.get_sidebar_open(), "the handle did not open the sidebar");
+    let open = settle(&h);
+    open.save_for_review("sidebar-open");
+    // The sidebar has the window's colour; the list beside it is a different shade, and has moved right.
+    let in_sidebar = open.at(120, 700);
+    let in_list = open.at(236 + 120, 700);
     assert_ne!(
         in_sidebar, in_list,
         "the sidebar and the list look the same"
     );
+    assert_eq!(in_list, closed.at(120, 700), "the list is the same list");
+    assert_ne!(in_sidebar, closed.at(120, 700), "the sidebar is not drawn");
 
     click(&h, HANDLE.0, HANDLE.1);
-    assert!(
-        v.get_sidebar_folded(),
-        "the handle did not fold the sidebar"
-    );
-    assert!(!v.get_sidebar_drawer(), "a wide window has no drawer");
-    let folded = h.render();
-    folded.save_for_review("sidebar-wide-folded");
-    assert_ne!(
-        folded.at(120, 600),
-        in_sidebar,
+    assert!(!v.get_sidebar_open());
+    let shut = settle(&h);
+    assert_eq!(
+        shut.at(120, 700),
+        closed.at(120, 700),
         "the sidebar is still there"
     );
-
-    click(&h, HANDLE.0, HANDLE.1);
-    assert!(!v.get_sidebar_folded());
-    assert_eq!(h.render().at(120, 600), in_sidebar);
+    assert_eq!(
+        *told.borrow(),
+        [true, false],
+        "the program was not told what the handle did"
+    );
 }
 
 #[test]
-fn a_narrow_window_hides_the_sidebar_and_the_handle_opens_it_over_the_list() {
+fn the_sidebar_pushes_the_list_aside_at_every_window_size_without_a_shadow() {
+    // 820 x 640 is a narrow window; the sidebar used to float over the list there, dimming everything.
     let (h, ui) = window(820, 640);
     open_vault(&ui, ViewMode::List, "e2");
     let v = ui.global::<VaultUi>();
-    let hidden = h.render();
-    hidden.save_for_review("sidebar-narrow-hidden");
-    assert!(!v.get_sidebar_drawer());
+    let closed = h.render();
+    closed.save_for_review("sidebar-narrow-closed");
 
-    // The handle opens the drawer ...
     click(&h, HANDLE.0, HANDLE.1);
-    assert!(v.get_sidebar_drawer());
-    let open = h.render();
+    assert!(v.get_sidebar_open());
+    let open = settle(&h);
     open.save_for_review("sidebar-narrow-open");
-    assert_ne!(
-        open.at(120, 300),
-        hidden.at(120, 300),
-        "the drawer is not drawn"
-    );
-    // ... and a click on the dimmed part, to the right of it, closes it.
-    click(&h, 700.0, 400.0);
-    assert!(!v.get_sidebar_drawer());
-    // The same again, closing it with the handle.
-    click(&h, HANDLE.0, HANDLE.1);
-    assert!(v.get_sidebar_drawer());
-    click(&h, HANDLE.0, HANDLE.1);
-    assert!(!v.get_sidebar_drawer());
-    assert!(
-        !v.get_sidebar_folded(),
-        "the handle of a narrow window must not fold the wide layout"
-    );
+    // The list keeps its own colour right up to the sidebar's edge: nothing dims it, and no shadow falls
+    // on it (a shadow would darken the first few pixels and fade out).
+    let theme = ui.global::<Theme>();
+    let colour = |c: slint::Color| {
+        let c = c.to_argb_u8();
+        [c.red, c.green, c.blue]
+    };
+    let (surface, page) = (colour(theme.get_surface()), colour(theme.get_bg()));
+    for x in 236 + 3..236 + 14 {
+        assert_eq!(open.at(x, 300), surface, "the list is not plain at x = {x}");
+    }
+    // The sidebar itself is the window's colour, not the list's.
+    assert_eq!(open.at(120, 600), page);
+    // The detail panel, at the right, is not dimmed either.
+    assert_eq!(open.at(819, 5), closed.at(819, 5), "the header is dimmed");
 }
 
 #[test]
-fn choosing_something_in_the_drawer_closes_it() {
-    use std::{cell::RefCell, rc::Rc};
-    let (h, ui) = window(820, 640);
+fn the_smallest_vault_window_still_fits_with_the_sidebar_open() {
+    // `min-width` and `min-height` of every screen but the gate: the detail panel gets the least room here.
+    let (h, ui) = window(760, 520);
+    open_vault(&ui, ViewMode::List, "e2");
+    ui.global::<VaultUi>().set_sidebar_open(true);
+    shot(&h, "sidebar-smallest-light");
+    ui.global::<Theme>().set_mode(2);
+    shot(&h, "sidebar-smallest-dark");
+}
+
+#[test]
+fn choosing_something_in_the_sidebar_leaves_it_open() {
+    let (h, ui) = window(1280, 800);
     open_vault(&ui, ViewMode::List, "e2");
     let v = ui.global::<VaultUi>();
     let picked = Rc::new(RefCell::new(String::new()));
     let p = Rc::clone(&picked);
     v.on_nav_picked(move |id| *p.borrow_mut() = id.to_string());
     click(&h, HANDLE.0, HANDLE.1);
-    assert!(v.get_sidebar_drawer());
-    let _ = h.render();
+    let _ = settle(&h);
     // "Favourites", the third row of the sidebar: below the header (56) and the LIBRARY heading.
     let mut hit = false;
     for y in (110_u16..200).step_by(6) {
@@ -999,41 +1035,129 @@ fn choosing_something_in_the_drawer_closes_it() {
             hit = true;
             break;
         }
-        if !v.get_sidebar_drawer() {
-            // A click on some other row closed it; open it again and carry on.
-            click(&h, HANDLE.0, HANDLE.1);
-        }
     }
     assert!(
         hit,
         "no click reached Favourites; got {:?}",
         picked.borrow()
     );
-    assert!(
-        !v.get_sidebar_drawer(),
-        "the drawer stayed open after a choice"
-    );
+    assert!(v.get_sidebar_open(), "choosing a group closed the sidebar");
+}
+
+// ---- row density --------------------------------------------------------------------------------------
+
+/// The length of the run of pixels of `colour` going down the window at `x`, starting at `y`.
+fn run_down(picture: &vault_ui::testing::Picture, x: u32, y: u32, colour: [u8; 3]) -> u32 {
+    (y..picture.height)
+        .take_while(|y| picture.at(x, *y) == colour)
+        .count()
+        .try_into()
+        .unwrap()
+}
+
+/// The colour of a selected row.
+fn selected_colour(ui: &AppWindow) -> [u8; 3] {
+    let c = ui.global::<Theme>().get_accent_soft().to_argb_u8();
+    [c.red, c.green, c.blue]
+}
+
+/// How tall the selected row is in `picture`, found by walking down its left edge (the avatar is further in).
+fn selected_row_height(picture: &vault_ui::testing::Picture, ui: &AppWindow, x: u32) -> u32 {
+    let colour = selected_colour(ui);
+    // Rows start under the header (56) and the title strip (56); the table has a column-title strip too.
+    let top = (112..picture.height)
+        .find(|y| picture.at(x, *y) == colour)
+        .expect("the selected row is not drawn");
+    run_down(picture, x, top, colour)
+}
+
+/// Sets the density, draws the window once (a second draw of an unchanged window comes back blank), saves
+/// the picture for review, and measures the selected row in it.
+fn height_with_density(h: &Headless, ui: &AppWindow, mode: i32, name: &str, x: u32) -> u32 {
+    ui.global::<vault_ui::RowDensity>().set_mode(mode);
+    let picture = h.render();
+    picture.save_for_review(name);
+    selected_row_height(&picture, ui, x)
 }
 
 #[test]
-fn the_drawer_is_put_away_when_the_window_grows() {
-    let (mut h, ui) = window(820, 640);
+fn the_card_list_follows_the_row_density() {
+    let (h, ui) = window(1280, 800);
+    open_vault(&ui, ViewMode::List, "e2");
+    // The usual rows are what the list always had; the others are taller and tighter.
+    for (mode, name, height) in [
+        (0, "default", 60),
+        (1, "comfortable", 76),
+        (2, "compact", 36),
+        (0, "default-again", 60),
+    ] {
+        assert_eq!(
+            height_with_density(&h, &ui, mode, &format!("density-list-{name}"), 8),
+            height,
+            "the {name} list row is the wrong height"
+        );
+    }
+    ui.global::<Theme>().set_mode(2);
+    height_with_density(&h, &ui, 2, "density-list-compact-dark", 8);
+}
+
+#[test]
+fn the_table_follows_the_row_density() {
+    let (h, ui) = window(1280, 800);
+    open_vault(&ui, ViewMode::Table, "e2");
+    // A table row ends in a one pixel rule, which is not the selection's colour.
+    for (mode, name, height) in [
+        (0, "default", 41),
+        (1, "comfortable", 55),
+        (2, "compact", 29),
+        (0, "default-again", 41),
+    ] {
+        assert_eq!(
+            height_with_density(&h, &ui, mode, &format!("density-table-{name}"), 3),
+            height,
+            "the {name} table row is the wrong height"
+        );
+    }
+    ui.global::<Theme>().set_mode(2);
+    height_with_density(&h, &ui, 2, "density-table-compact-dark", 3);
+}
+
+#[test]
+fn a_density_out_of_range_is_the_nearest_one() {
+    let (h, ui) = window(1280, 800);
+    open_vault(&ui, ViewMode::List, "e2");
+    assert_eq!(height_with_density(&h, &ui, 77, "density-high", 8), 36);
+    assert_eq!(height_with_density(&h, &ui, -3, "density-low", 8), 60);
+}
+
+#[test]
+fn the_density_menu_in_the_list_header_picks_a_density() {
+    let (h, ui) = window(1280, 800);
     open_vault(&ui, ViewMode::List, "e2");
     let v = ui.global::<VaultUi>();
-    click(&h, HANDLE.0, HANDLE.1);
-    assert!(v.get_sidebar_drawer());
-    h.resize(1280, 800);
-    ui.window().set_size(slint::PhysicalSize::new(1280, 800));
+    let picked = Rc::new(RefCell::new(Vec::new()));
+    let p = Rc::clone(&picked);
+    v.on_density_picked(move |mode| p.borrow_mut().push(mode));
     let _ = h.render();
-    assert!(
-        !v.get_sidebar_drawer(),
-        "the drawer is still open in a wide window"
+    // The list is 460 px wide with the sidebar closed; the button is its last item, 12 px from the edge,
+    // centred in the title strip that sits under the 56 px header.
+    click(&h, 460.0 - 12.0 - 16.0, 56.0 + 28.0);
+    let menu = h.render();
+    menu.save_for_review("density-menu");
+    // The menu opens just under the button: "Row density" heading, then Default, Comfortable and Compact.
+    click(
+        &h,
+        380.0,
+        56.0 + 12.0 + 32.0 + 4.0 + 6.0 + 26.0 + 34.0 * 2.0 + 17.0,
+    );
+    assert_eq!(
+        *picked.borrow(),
+        [2],
+        "the third line of the menu is Compact"
     );
 }
 
 // ---- table columns: dragging their borders ------------------------------------------------------------
-
-use std::{cell::RefCell, rc::Rc};
 
 /// Presses at `from`, drags to `to` in a few steps, and lets go. Returns a picture taken just before letting go.
 fn drag(h: &Headless, from: (f32, f32), to: (f32, f32)) -> vault_ui::testing::Picture {
@@ -1076,6 +1200,8 @@ fn table_with_title(title: i32) -> TableUnderTest {
     let (h, ui) = window(1280, 800);
     open_vault(&ui, ViewMode::Table, "e2");
     let v = ui.global::<VaultUi>();
+    // These tests measure from the sidebar's right edge; the sidebar starts closed, so open it.
+    v.set_sidebar_open(true);
     v.set_title_column(title_column(title));
     let seen = Rc::new(RefCell::new(Vec::new()));
     let s = Rc::clone(&seen);

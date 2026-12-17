@@ -1,6 +1,6 @@
 import "fonts/Inter-VF.ttf";
 import "fonts/JetBrainsMono-VF.ttf";
-import { Theme } from "theme.slint";
+import { Theme, RowDensity } from "theme.slint";
 import { Icon, IconNames } from "icons.slint";
 import { Shell, Gate, Create, VaultUi, Editor, Generator, Prefs, ChangeMaster, Picker, Confirm, Notice, GroupPicker, Screen, ViewMode, RecentVault, NavItem, EntryRow, ColumnInfo, CustomRow, DetailData, Preset, PickerItem, Choice, CsvColumn } from "state.slint";
 import { GateScreen } from "screens/gate.slint";
@@ -13,7 +13,7 @@ import { SettingsDialog, ChangeMasterDialog } from "screens/settings.slint";
 import { PickerDialog, ConfirmDialog, NoticeDialog, GroupPickerDialog } from "screens/picker.slint";
 import { Toast, BusyCurtain, PvModal } from "components/overlay.slint";
 
-export { AppTray, TrayState, Theme, Shell, Gate, Create, VaultUi, Editor, Generator, Prefs, ChangeMaster, Picker, Confirm, Notice, GroupPicker, Screen, ViewMode, RecentVault, NavItem, EntryRow, ColumnInfo, CustomRow, DetailData, Preset, PickerItem, Choice, CsvColumn }
+export { AppTray, TrayState, Theme, RowDensity, Shell, Gate, Create, VaultUi, Editor, Generator, Prefs, ChangeMaster, Picker, Confirm, Notice, GroupPicker, Screen, ViewMode, RecentVault, NavItem, EntryRow, ColumnInfo, CustomRow, DetailData, Preset, PickerItem, Choice, CsvColumn }
 
 // A sheet of every icon, for visual checks. Not used by the application.
 export component IconSheet inherits Window {

@@ -1,9 +1,10 @@
 import { ListView } from "std-widgets.slint";
-import { Theme } from "../theme.slint";
+import { Theme, RowDensity } from "../theme.slint";
 import { Icon } from "../icons.slint";
 import { PvButton, PvIconButton } from "../components/button.slint";
 import { PvBadge, PvCheck, Monogram, HRule } from "../components/controls.slint";
 import { VaultUi, EntryRow, ColumnInfo } from "../state.slint";
+import { DensityMenu } from "density.slint";
 
 /// How a column is laid out, for the titles and for every row, so the two can never drift apart. A column the
 /// user dragged to a width has exactly that width; the others share what is left in proportion to their usual
@@ -131,7 +132,7 @@ component Cell inherits Rectangle {
         x: root.inset;
         width: parent.width - root.inset - 6px;
         text: root.text;
-        font-size: 13px;
+        font-size: RowDensity.table-text;
         font-weight: root.weight;
         font-family: root.mono ? Theme.font-mono : Theme.font-sans;
         color: root.flashing ? Theme.accent-fg : root.ink;
@@ -188,7 +189,7 @@ component TableRow inherits Rectangle {
             : key == "group" || key == "modified" || key == "created" || key == "tags" || key == "notes" || key == "attachments" || key == "totp" ? Theme.muted
             : Theme.text;
     }
-    height: 42px;
+    height: RowDensity.table-row;
     // A row is as wide as the columns need, which is more than the pane when the table scrolls sideways.
     private property <length> span: Math.max(root.width, VaultUi.table-min-width * 1px);
     // (An element with no x is centred in its parent, so these say where they start.)
@@ -211,13 +212,14 @@ component TableRow inherits Rectangle {
             what: "title";
             text: item.title == "" ? "(untitled)" : item.title;
             weight: 600;
-            inset: 48px;
+            // The avatar sits 10 px in and the text starts 12 px after it.
+            inset: RowDensity.table-avatar + 22px;
             horizontal-stretch: Geo.stretch(VaultUi.title-column);
             preferred-width: Geo.preferred(VaultUi.title-column);
             min-width: Geo.min(VaultUi.title-column);
             max-width: Geo.max(VaultUi.title-column);
             menu(x, y) => { root.menu(x, y); }
-            Monogram { letter: item.initial; color-index: item.color; size: 26px; x: 10px; y: (parent.height - self.height) / 2; }
+            Monogram { letter: item.initial; color-index: item.color; size: RowDensity.table-avatar; x: 10px; y: (parent.height - self.height) / 2; }
         }
         for col in VaultUi.columns: Cell {
             visible: col.visible;
@@ -248,8 +250,8 @@ component TableRow inherits Rectangle {
             PvIconButton {
                 icon: "more";
                 label: "Row menu";
-                size: 30px;
-                icon-size: 16px;
+                size: RowDensity.compact ? 24px : 30px;
+                icon-size: RowDensity.compact ? 14px : 16px;
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 clicked => {
@@ -289,6 +291,11 @@ export component TablePane inherits Rectangle {
                     horizontal-stretch: 0;
                     PvButton { text: "Columns"; icon: "sliders"; kind: "ghost"; height: 32px; clicked => { columns-popup.show(); } }
                 }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 0;
+                    DensityMenu { }
+                }
                 if VaultUi.selected-count > 1: Rectangle {
                     VerticalLayout {
                         alignment: center;
@@ -308,7 +315,7 @@ export component TablePane inherits Rectangle {
         }
         // Column titles. They sit in a clipped strip and follow the list when it is scrolled sideways.
         Rectangle {
-            height: 36px;
+            height: RowDensity.table-head;
             background: Theme.raised;
             clip: true;
             HorizontalLayout {

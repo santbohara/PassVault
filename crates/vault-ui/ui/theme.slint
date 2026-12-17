@@ -74,3 +74,26 @@ export global Theme {
         return rating <= 1 ? root.danger : rating == 2 ? root.warn : rating == 3 ? root.info : root.accent;
     }
 }
+
+/// How much room each row of the entry list and the table takes, like the display density of a mail client:
+/// 0 default (the usual rows), 1 comfortable (taller, more air) and 2 compact (tight, to see more at once).
+/// Set from the user's settings; every row reads its measurements from here so the two views never disagree.
+export global RowDensity {
+    in property <int> mode: 0;
+    // Out-of-range values (from a settings file written by another version) fall back to the ends.
+    private property <int> m: Math.clamp(root.mode, 0, 2);
+    out property <bool> compact: root.m == 2;
+
+    // The card list: an avatar, then the title above the user name. A compact row puts them side by side.
+    out property <length> card-height: [60px, 76px, 36px][root.m];
+    out property <length> card-avatar: [36px, 44px, 22px][root.m];
+    out property <length> card-title-size: [13px, 14px, 13px][root.m];
+    out property <length> card-sub-size: [12px, 13px, 12px][root.m];
+    out property <length> card-gap: [2px, 4px, 0px][root.m];
+
+    // The table.
+    out property <length> table-row: [42px, 56px, 30px][root.m];
+    out property <length> table-head: [36px, 42px, 30px][root.m];
+    out property <length> table-avatar: [26px, 32px, 20px][root.m];
+    out property <length> table-text: [13px, 14px, 12px][root.m];
+}

@@ -96,6 +96,45 @@ impl ThemeMode {
     }
 }
 
+/// How much room each row of the entry list and the table takes, like the display density of a mail
+/// client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    /// The usual rows.
+    #[default]
+    Default,
+    /// Taller rows with more air around the text.
+    Comfortable,
+    /// Tight rows, to see as many entries as possible.
+    Compact,
+}
+
+/// The labels for [`Density`], in the order of [`Density::index`].
+pub const DENSITY_LABELS: [&str; 3] = ["Default", "Comfortable", "Compact"];
+
+impl Density {
+    /// The number the interface uses (0 default, 1 comfortable, 2 compact).
+    #[must_use]
+    pub const fn index(self) -> i32 {
+        match self {
+            Self::Default => 0,
+            Self::Comfortable => 1,
+            Self::Compact => 2,
+        }
+    }
+
+    /// The inverse of [`Density::index`]; anything unknown means "default".
+    #[must_use]
+    pub const fn from_index(index: i32) -> Self {
+        match index {
+            1 => Self::Comfortable,
+            2 => Self::Compact,
+            _ => Self::Default,
+        }
+    }
+}
+
 /// A vault the user opened before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Recent {
@@ -137,6 +176,11 @@ pub struct Settings {
     pub start_minimized: bool,
     /// Show the table instead of the list + detail view.
     pub table_view: bool,
+    /// How tight the rows of the list and the table are.
+    pub density: Density,
+    /// Whether the sidebar is open beside the list. It starts closed; the handle in the header opens it,
+    /// and what the user left is what they find next time.
+    pub sidebar_open: bool,
     /// Which optional columns the table shows (keys from [`TABLE_COLUMNS`]); they keep their usual order.
     pub table_columns: Vec<String>,
     /// The widths in pixels that the user dragged columns to, by column key (`"title"` is the Title
@@ -161,6 +205,8 @@ impl Default for Settings {
             close_to_tray: false,
             start_minimized: false,
             table_view: false,
+            density: Density::Default,
+            sidebar_open: false,
             table_columns: DEFAULT_COLUMNS.iter().map(|c| (*c).to_owned()).collect(),
             table_widths: BTreeMap::new(),
             recents: Vec::new(),
@@ -616,6 +662,41 @@ mod tests {
         assert_eq!(s.table_min_width(), before - 80 + 400);
         s.toggle_column("notes");
         assert_eq!(s.table_min_width(), before - 80 + 400 + 900);
+    }
+
+    #[test]
+    fn density_and_sidebar_start_as_they_always_were_and_are_remembered() {
+        let s = Settings::default();
+        assert_eq!(s.density, Density::Default);
+        assert!(!s.sidebar_open, "the sidebar starts closed");
+        let chosen = Settings {
+            density: Density::Compact,
+            sidebar_open: true,
+            ..Settings::default()
+        };
+        let json = serde_json::to_vec(&chosen).unwrap();
+        assert_eq!(serde_json::from_slice::<Settings>(&json).unwrap(), chosen);
+        // The file stores the density by name, so it stays readable and does not depend on the order.
+        assert!(
+            String::from_utf8(json)
+                .unwrap()
+                .contains(r#""density":"compact""#)
+        );
+        // A file from before these existed keeps working, and a value this version does not know is a
+        // damaged file (the defaults), not a crash.
+        let old: Settings = serde_json::from_slice(br#"{"theme":"dark"}"#).unwrap();
+        assert_eq!((old.density, old.sidebar_open), (Density::Default, false));
+        assert!(serde_json::from_slice::<Settings>(br#"{"density":"huge"}"#).is_err());
+    }
+
+    #[test]
+    fn density_index_round_trips() {
+        for density in [Density::Default, Density::Comfortable, Density::Compact] {
+            assert_eq!(Density::from_index(density.index()), density);
+        }
+        assert_eq!(Density::from_index(-1), Density::Default);
+        assert_eq!(Density::from_index(99), Density::Default);
+        assert_eq!(DENSITY_LABELS.len(), 3);
     }
 
     #[test]

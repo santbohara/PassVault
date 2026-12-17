@@ -122,8 +122,13 @@ pub fn run() -> Result<(), String> {
         ui.show()
             .map_err(|e| format!("cannot show the window: {e}"))?;
     }
-    // The window system's own window exists only once the window is shown; the title bar follows the theme.
+    // The window system's own window exists only once the window is shown. Windows puts a new window wherever
+    // it likes, so move it to the middle; then the title bar follows the theme and the taskbar gets its icon.
+    if !start_hidden {
+        crate::window::centre(&ui);
+    }
     crate::window::sync_title_bar(&ui);
+    crate::window::sync_taskbar_icon(&ui);
     update_minimize_hint(&ui);
     // Another copy that was started asks for this window through the guard's request file. The timer keeps
     // the guard, and so the lock, until the program ends.
@@ -185,14 +190,29 @@ fn name_window(attrs: winit::window::WindowAttributes) -> winit::window::WindowA
 
 /// Shows the window if it is hidden in the tray, restores it if it is minimised, and asks for focus. Used
 /// by the tray icon and when another copy of the program was started.
+///
+/// A window that was out of sight comes back in the middle of the screen. One that is already up where the
+/// user put it is only brought forward, not moved from under their hands.
 fn bring_to_front(ui: &AppWindow) {
+    let minimized = crate::window::is_minimized(ui);
+    let was_up = ui.window().is_visible() && !minimized;
+    // A hidden window still exists (except on Wayland), so it can be moved before it appears: no jump. A
+    // minimised one reports the size of its icon, so it is moved after it is restored instead.
+    if !was_up && !minimized {
+        crate::window::centre(ui);
+    }
     let _ = ui.show();
-    crate::window::sync_title_bar(ui);
-    update_minimize_hint(ui);
     ui.window().with_winit_window(|w| {
         w.set_minimized(false);
         w.focus_window();
     });
+    // The very first show of a window that started hidden creates it, so the move above had nothing to move.
+    if !was_up {
+        crate::window::centre(ui);
+    }
+    crate::window::sync_title_bar(ui);
+    crate::window::sync_taskbar_icon(ui);
+    update_minimize_hint(ui);
 }
 
 fn wire_tray(app: &Rc<RefCell<App>>, ui: &AppWindow, tray: &Rc<AppTray>) {

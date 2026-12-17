@@ -135,6 +135,9 @@ export global Shell {
     in property <string> toast;
     in property <bool> toast-is-error: false;
     in property <string> version: "0.0.0";
+    /// The picture the taskbar shows for the window. Windows draws the taskbar button from a separate icon
+    /// (the window's own icon is only the small one in the title bar), so the program hands it this one.
+    out property <image> taskbar-icon: @image-url("../assets/tray-64.png");
     /// The size of the window. The unlock and welcome screens use the small one; every other screen uses
     /// the full one. The program reads these to resize the window when the screen changes.
     /// It is wider than tall, like a dialog, and the least it can be made.
@@ -233,10 +236,9 @@ export global VaultUi {
     in property <string> empty-hint;
     in-out property <string> query;
     in-out property <ViewMode> view: ViewMode.list;
-    /// Wide windows keep the sidebar beside the list; the user can fold it away with the handle in the header.
-    in-out property <bool> sidebar-folded: false;
-    /// Narrow windows hide the sidebar; this is true while the handle has opened it over the list.
-    in-out property <bool> sidebar-drawer: false;
+    /// The sidebar starts closed. The handle in the header slides it open beside the list (pushing the list
+    /// aside, at every window size) and closes it again; the program remembers what the user left.
+    in-out property <bool> sidebar-open: false;
     in property <string> sort-key: "title";
     in property <bool> sort-descending: false;
     /// Every optional column, with whether it is shown.
@@ -265,6 +267,10 @@ export global VaultUi {
     callback query-edited(string);
     callback nav-picked(string);
     callback view-picked(ViewMode);
+    /// The handle opened or closed the sidebar (true: now open), so the program can remember it.
+    callback sidebar-toggled(bool);
+    /// A row density was chosen: 0 default, 1 comfortable, 2 compact (see `RowDensity`).
+    callback density-picked(int);
     callback sort-by(string);
     callback row-clicked(string /* id */, bool /* ctrl */, bool /* shift */);
     callback row-activated(string /* id */);

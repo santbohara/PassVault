@@ -7,6 +7,28 @@ tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+- **List density.** Choose how much room each entry takes, like the display density of a mail client:
+  *Default* (the rows as they were), *Comfortable* (taller, more air) or *Compact* (tight rows, title and
+  user name on one line in the card list). It applies to both the card list and the table. Pick it in the
+  menu at the top of the list or table, or in Settings > Appearance; the choice is remembered.
+
+### Changed
+- **The sidebar starts closed** and the handle in the header slides it open and shut. It now works the same
+  at every window size: it opens beside the list and pushes it aside. The overlay that floated over the
+  list in narrow windows, with its dimming and drop shadow, is gone. PassVault remembers whether you left
+  it open. In the smallest windows the entry's detail panel shows icon-only buttons so nothing is cut off.
+
+### Fixed
+- **Windows: the taskbar button had no icon** (the tray icon was fine). Windows draws the taskbar from a
+  separate "big" window icon that PassVault never set; it does now.
+- **The window opens in the middle of the screen.** Windows put a new window wherever it liked, and a
+  window brought back from the tray or by starting a second copy came back where it was hidden. The window
+  is now centred on its screen when PassVault starts, when it is shown again from the tray (or after being
+  minimised), and when it changes size between the unlock screen and the vault. A window that is already
+  on screen is not moved when it is only brought to the front. On Wayland the desktop decides where
+  windows go, so nothing changes there.
+
 ## [0.2.1] - 2026-12-16
 
 Fixes PassVault not starting on some Windows computers, stops it from starting a second copy, and lets

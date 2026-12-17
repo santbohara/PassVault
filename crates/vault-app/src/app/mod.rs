@@ -260,6 +260,10 @@ impl App {
             } else {
                 vault_ui::ViewMode::List
             });
+        ui.global::<VaultUi>()
+            .set_sidebar_open(self.settings.sidebar_open);
+        ui.global::<vault_ui::RowDensity>()
+            .set_mode(self.settings.density.index());
         self.show_gate(None);
         if damaged_settings {
             self.toast(
@@ -558,6 +562,9 @@ pub fn install(app: &Rc<RefCell<App>>, ui: &AppWindow) {
     on!(VaultUi, on_query_edited, |a, q| a.set_query(&q));
     on!(VaultUi, on_nav_picked, |a, id| a.pick_nav(&id));
     on!(VaultUi, on_view_picked, |a, v| a.pick_view(v));
+    on!(VaultUi, on_sidebar_toggled, |a, open| a
+        .remember_sidebar(open));
+    on!(VaultUi, on_density_picked, |a, i| a.pick_density(i));
     on!(VaultUi, on_sort_by, |a, k| a.sort_by(&k));
     on!(VaultUi, on_toggle_column, |a, k| a.toggle_column(&k));
     on!(VaultUi, on_reset_columns, |a| a.reset_columns());
