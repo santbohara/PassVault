@@ -38,3 +38,6 @@ zeroize = "1"
 [dev-dependencies]
 png = "0.18"
 vault-ui = { path = "../vault-ui", features = ["testing"] }
+
+[build-dependencies]
+embed-resource = "3"

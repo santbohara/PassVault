@@ -70,6 +70,11 @@ impl Jobs {
             pending: 0,
         }
     }
+
+    /// Whether a background task is still running.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.pending > 0
+    }
 }
 
 impl App {

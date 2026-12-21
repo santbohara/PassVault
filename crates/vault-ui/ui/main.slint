@@ -54,18 +54,40 @@ export component AppWindow inherits Window {
     default-font-family: Theme.font-sans;
     default-font-size: 13px;
 
-    if Shell.screen == Screen.welcome || Shell.screen == Screen.unlock: GateScreen { }
-    if Shell.screen == Screen.create: CreateScreen { }
-    if Shell.screen == Screen.vault: VaultScreen { }
+    // Screens and dialogs see a key first; an Escape that none of them wants ends up here. (An open menu
+    // holds the keyboard itself, so Escape closes the menu and goes no further.)
+    private property <bool> welcome: Shell.screen == Screen.welcome;
+    private property <bool> any-dialog: Editor.open || Generator.open || Prefs.open || ChangeMaster.open || Picker.open || Confirm.open || Notice.open || GroupPicker.open;
+    init => { unclaimed.focus(); }
+    // These screens have no text box that takes the keyboard by itself.
+    changed welcome => { if self.welcome { unclaimed.focus(); } }
+    changed any-dialog => { if !self.any-dialog && Shell.screen != Screen.vault { unclaimed.focus(); } }
 
-    if Prefs.open: SettingsDialog { width: parent.width; height: parent.height; }
-    if Editor.open: EditorDialog { width: parent.width; height: parent.height; }
-    if ChangeMaster.open: ChangeMasterDialog { width: parent.width; height: parent.height; }
-    if Generator.open: GeneratorDialog { width: parent.width; height: parent.height; }
-    if GroupPicker.open: GroupPickerDialog { width: parent.width; height: parent.height; }
-    if Picker.open: PickerDialog { width: parent.width; height: parent.height; }
-    if Confirm.open: ConfirmDialog { width: parent.width; height: parent.height; }
-    if Notice.open: NoticeDialog { width: parent.width; height: parent.height; }
+    unclaimed := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Shell.escape-pressed();
+                return accept;
+            }
+            return reject;
+        }
+
+        if Shell.screen == Screen.welcome || Shell.screen == Screen.unlock: GateScreen { }
+        if Shell.screen == Screen.create: CreateScreen { }
+        if Shell.screen == Screen.vault: VaultScreen { }
+
+        if Prefs.open: SettingsDialog { width: parent.width; height: parent.height; }
+        if Editor.open: EditorDialog { width: parent.width; height: parent.height; }
+        if ChangeMaster.open: ChangeMasterDialog { width: parent.width; height: parent.height; }
+        if Generator.open: GeneratorDialog { width: parent.width; height: parent.height; }
+        if GroupPicker.open: GroupPickerDialog { width: parent.width; height: parent.height; }
+        if Picker.open: PickerDialog { width: parent.width; height: parent.height; }
+        if Confirm.open: ConfirmDialog { width: parent.width; height: parent.height; }
+        if Notice.open: NoticeDialog { width: parent.width; height: parent.height; }
+    }
     Toast { text: Shell.toast; error: Shell.toast-is-error; width: parent.width; height: parent.height; }
     BusyCurtain { text: Shell.busy-text; width: parent.width; height: parent.height; }
 }

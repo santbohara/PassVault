@@ -1932,3 +1932,137 @@ fn portable_mode_never_writes_a_startup_entry() {
     assert!(!autostart.on.get());
     drop(headless);
 }
+
+// ---- Escape ------------------------------------------------------------------------------------------------
+
+impl Env {
+    /// Presses Escape on the window, as the keyboard would: the focused part of the screen sees it first.
+    fn escape(&self) {
+        use slint::platform::{Key, WindowEvent};
+        let text: slint::SharedString = Key::Escape.into();
+        let window = self.ui.window();
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+    }
+
+    /// Records what the window is asked to do, in order.
+    fn watch_window(&self) -> Rc<RefCell<Vec<&'static str>>> {
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let mut app = self.app.borrow_mut();
+        let log = Rc::clone(&asked);
+        app.hooks.hide_window = Some(Box::new(move || log.borrow_mut().push("hide")));
+        let log = Rc::clone(&asked);
+        app.hooks.minimize_window = Some(Box::new(move || log.borrow_mut().push("minimise")));
+        asked
+    }
+}
+
+#[test]
+fn escape_locks_the_vault_and_minimises() {
+    let e = env("esc-lock");
+    e.create_vault();
+    e.add("Cloud Console", "root", "s3cret-one");
+    let asked = e.watch_window();
+    e.escape();
+    assert_eq!(e.screen(), Screen::Unlock);
+    assert_eq!(e.rows().len(), 0);
+    assert_eq!(*asked.borrow(), ["minimise"]);
+    // On the unlock screen, where the password box has the keyboard, it still gets out of the way.
+    e.escape();
+    assert_eq!(e.screen(), Screen::Unlock);
+    assert_eq!(*asked.borrow(), ["minimise", "minimise"]);
+}
+
+#[test]
+fn escape_goes_to_the_tray_when_minimising_does() {
+    let e = env("esc-tray");
+    e.create_vault();
+    let asked = e.watch_window();
+    e.app.borrow_mut().settings.minimize_to_tray = true;
+    e.escape();
+    assert_eq!(e.screen(), Screen::Unlock);
+    assert_eq!(*asked.borrow(), ["hide"]);
+}
+
+#[test]
+fn escape_closes_what_is_open_before_it_locks() {
+    let e = env("esc-dialog");
+    e.create_vault();
+    e.add("Cloud Console", "root", "s3cret-one");
+    let asked = e.watch_window();
+
+    e.vault().invoke_open_settings();
+    assert!(e.ui.global::<Prefs>().get_open());
+    e.escape();
+    assert!(!e.ui.global::<Prefs>().get_open());
+    assert_eq!(e.screen(), Screen::Vault);
+    assert!(asked.borrow().is_empty());
+
+    e.vault().invoke_new_entry();
+    e.escape();
+    assert!(!e.ui.global::<Editor>().get_open());
+    assert_eq!(e.screen(), Screen::Vault);
+    assert!(asked.borrow().is_empty());
+
+    // Nothing left to close: now it locks.
+    e.escape();
+    assert_eq!(e.screen(), Screen::Unlock);
+    assert_eq!(*asked.borrow(), ["minimise"]);
+}
+
+#[test]
+fn escape_undoes_a_selection_of_several_entries_before_it_locks() {
+    let e = env("esc-selection");
+    e.create_vault();
+    e.add("Alpha", "a", "s3cret-one");
+    e.add("Bravo", "b", "s3cret-two");
+    let asked = e.watch_window();
+    e.click("Alpha", false, false);
+    e.click("Bravo", true, false);
+    assert_eq!(e.selected_titles().len(), 2);
+    e.escape();
+    assert!(e.selected_titles().len() < 2);
+    assert_eq!(e.screen(), Screen::Vault);
+    assert!(asked.borrow().is_empty());
+    e.escape();
+    assert_eq!(e.screen(), Screen::Unlock);
+}
+
+#[test]
+fn escape_on_the_welcome_screen_only_minimises() {
+    let e = env("esc-welcome");
+    assert_eq!(e.screen(), Screen::Welcome);
+    let asked = e.watch_window();
+    e.escape();
+    assert_eq!(e.screen(), Screen::Welcome);
+    assert_eq!(*asked.borrow(), ["minimise"]);
+}
+
+#[test]
+fn escape_clears_the_search_box_before_it_locks() {
+    use slint::platform::{Key, WindowEvent};
+    let e = env("esc-search");
+    e.create_vault();
+    let asked = e.watch_window();
+    let window = e.ui.window();
+    let ctrl: slint::SharedString = Key::Control.into();
+    window.dispatch_event(WindowEvent::KeyPressed { text: ctrl.clone() });
+    window.dispatch_event(WindowEvent::KeyPressed { text: "f".into() });
+    window.dispatch_event(WindowEvent::KeyReleased { text: "f".into() });
+    window.dispatch_event(WindowEvent::KeyReleased { text: ctrl });
+    for letter in ["a", "b"] {
+        window.dispatch_event(WindowEvent::KeyPressed {
+            text: letter.into(),
+        });
+        window.dispatch_event(WindowEvent::KeyReleased {
+            text: letter.into(),
+        });
+    }
+    assert_eq!(e.vault().get_query(), "ab");
+    e.escape();
+    assert_eq!(e.vault().get_query(), "");
+    assert_eq!(e.screen(), Screen::Vault);
+    assert!(asked.borrow().is_empty());
+    e.escape();
+    assert_eq!(e.screen(), Screen::Unlock);
+}

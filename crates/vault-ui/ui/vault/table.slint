@@ -227,6 +227,9 @@ component TableRow inherits Rectangle {
             what: root.copyable(col.key) ? col.key : "";
             text: root.text-of(col.key);
             mono: col.key == "password";
+            // The password's strength dot leads the cell, so a narrow column cuts off dots of the mask and
+            // never draws them over it. Every row keeps the room, so the masks line up.
+            inset: col.key == "password" ? 26px : 10px;
             ink: root.ink-of(col.key);
             weight: col.key == "expires" && item.expires != "" ? 600 : 400;
             horizontal-stretch: Geo.stretch(col);
@@ -235,7 +238,7 @@ component TableRow inherits Rectangle {
             max-width: Geo.max(col);
             menu(x, y) => { root.menu(x, y); }
             if col.key == "password" && item.strength >= 0: Rectangle {
-                x: parent.width - 20px;
+                x: 10px;
                 y: (parent.height - self.height) / 2;
                 width: 8px;
                 height: 8px;

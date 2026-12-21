@@ -97,6 +97,8 @@ pub struct Hooks {
     pub open_changed: Option<Box<dyn Fn(bool)>>,
     /// Called when the user asks to hide the window to the tray (minimise or close with that setting on).
     pub hide_window: Option<Box<dyn Fn()>>,
+    /// Minimises the window to the taskbar.
+    pub minimize_window: Option<Box<dyn Fn()>>,
 }
 
 impl std::fmt::Debug for Hooks {
@@ -477,6 +479,44 @@ impl App {
         }
     }
 
+    /// Escape, when nothing on screen has a use for it: lock the vault and get the window out of sight, to
+    /// the tray if "minimize to tray" is on and to the taskbar otherwise. Does nothing while a dialog is
+    /// open or work is running.
+    pub fn on_escape(&mut self) {
+        if self.jobs.is_busy() || self.dialog_open() {
+            return;
+        }
+        // Changes that cannot be saved must not be thrown away unseen: locking asks first.
+        if self.is_open() && !self.save_vault() {
+            self.lock_checked();
+            return;
+        }
+        if self.settings_minimize_to_tray() {
+            if let Some(hide) = &self.hooks.hide_window {
+                hide();
+            }
+        } else if let Some(minimize) = &self.hooks.minimize_window {
+            // Minimised first, so that locking does not resize a window on its way out.
+            minimize();
+        }
+        self.lock(None);
+    }
+
+    fn dialog_open(&self) -> bool {
+        let mut open = false;
+        self.with_ui(|ui| {
+            open = ui.global::<Editor>().get_open()
+                || ui.global::<Generator>().get_open()
+                || ui.global::<Prefs>().get_open()
+                || ui.global::<ChangeMaster>().get_open()
+                || ui.global::<Picker>().get_open()
+                || ui.global::<Confirm>().get_open()
+                || ui.global::<Notice>().get_open()
+                || ui.global::<GroupPicker>().get_open();
+        });
+        open
+    }
+
     /// The user asked to close the window. Returns true if the window should really close.
     pub fn on_close_requested(&mut self) -> bool {
         if self.settings.tray_icon && self.settings.close_to_tray {
@@ -511,6 +551,7 @@ pub fn install(app: &Rc<RefCell<App>>, ui: &AppWindow) {
     }
 
     // Unlock / welcome
+    on!(Shell, on_escape_pressed, |a| a.on_escape());
     on!(Gate, on_unlock, |a, pw| a.unlock(&pw));
     on!(Gate, on_pick_recent, |a, path| a.pick_recent(&path));
     on!(Gate, on_forget_recent, |a, path| a.forget_recent(&path));

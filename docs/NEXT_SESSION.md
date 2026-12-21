@@ -51,14 +51,15 @@ Commit identity used so far: the GitHub noreply address.
    None of the package or installer scripts has run on a real runner yet: watch the first CI run and
    the first tag. AppImage is built too with `appimagetool` 1.9.1 pinned by SHA-256
    (`packaging/linux/fetch-appimagetool.sh`); the tool was downloaded and hashed here but never run
-   here, only CI runs it. The Windows exe has no embedded icon yet (needs an
-   `.ico`): the running window's taskbar button now gets its icon at run time
-   (`window::sync_taskbar_icon`, because winit's `set_window_icon` only sets the small title-bar icon),
-   but the `.exe` in Explorer and shortcuts to it still show the default icon until one is embedded. Original item: Written, not yet run on GitHub. `release.yml` now builds `passvault` and `pvault`
+   here, only CI runs it. The Windows icon is
+   `packaging/windows/passvault.ico` (from `tools/gen_app_icon.py`), built into the exe by
+   `crates/vault-app/build.rs`; the taskbar icon is set from it when the window is created. Slint creates
+   the real window only once the event loop runs, so anything that needs it must wait for the first window
+   event (see `run.rs`); an earlier version called it too early and silently did nothing. Original item: Written, not yet run on GitHub. `release.yml` now builds `passvault` and `pvault`
    in every archive (Linux archives also carry the desktop file and icon), and `ci.yml` has a `gui-build`
    job that builds both on Windows, Linux and macOS for pushes to `main` and "Run workflow", keeping them as
    `passvault-ci-<system>` artifacts for 7 days (see `RELEASING.md`). To do: push, watch the first run and
-   fix what it shows. Left over: the Windows `.exe` has no embedded icon, macOS ships a bare program (no
+   fix what it shows. Left over: macOS ships a bare program (no
    `.app`), and the app is never started on a runner. Optional: xvfb run plus a check that no internet
    socket is opened. Do not push a tag without asking.
 5. **Docs.** README, CHANGELOG (M2 under Unreleased), PLAN.md status,

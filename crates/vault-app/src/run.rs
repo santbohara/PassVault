@@ -1,6 +1,6 @@
 //! Starts the program: the window, the tray icon, and the event loop.
 
-use std::cell::RefCell;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::OsStr;
 use std::path::Path;
 use std::rc::Rc;
@@ -13,6 +13,7 @@ use vault_ui::{AppTray, AppWindow, TrayState};
 use crate::app::{App, Config, install};
 use crate::instance::{self, Claim};
 use crate::settings::{Paths, Settings};
+use crate::window::PlaceAtStart;
 
 /// How often the running copy looks for another copy asking it to show its window.
 const WAKE_EVERY: Duration = Duration::from_millis(300);
@@ -40,9 +41,13 @@ pub fn run() -> Result<(), String> {
         Some(Err(_)) | None => None,
     };
 
+    let placed_ui = Rc::new(OnceCell::new());
     let mut selector = slint::BackendSelector::new()
         .backend_name("winit".into())
-        .with_winit_window_attributes_hook(name_window);
+        .with_winit_window_attributes_hook(window_identity)
+        .with_winit_custom_application_handler(PlaceAtStart {
+            ui: Rc::clone(&placed_ui),
+        });
     if let Some(renderer) =
         default_renderer(cfg!(windows), std::env::var_os("SLINT_BACKEND").as_deref())
     {
@@ -52,6 +57,8 @@ pub fn run() -> Result<(), String> {
         .select()
         .map_err(|e| format!("cannot start the window system: {e}"))?;
     let ui = AppWindow::new().map_err(|e| format!("cannot open the window: {e}"))?;
+    // Only set here, so this cannot fail.
+    let _ = placed_ui.set(ui.as_weak());
     let app = Rc::new_cyclic(|me| RefCell::new(App::new(&ui, Config::system(), me.clone())));
     install(&app, &ui);
 
@@ -64,9 +71,22 @@ pub fn run() -> Result<(), String> {
     let activity = app.borrow().activity.clone();
     let clock = Box::new(crate::timefmt::now);
     let minimized_app = Rc::downgrade(&app);
-    let was_minimized = std::cell::Cell::new(false);
+    let was_minimized = Cell::new(false);
+    let fresh_ui = ui.as_weak();
+    let fresh = Cell::new(true);
     ui.window().on_winit_window_event(move |window, event| {
         use winit::event::WindowEvent as W;
+        // The first event means the real window now exists (only the event loop creates it): finish
+        // placing it, make the title bar follow the theme, and see what this window system can report.
+        if fresh.get()
+            && let Some(ui) = fresh_ui.upgrade()
+            && ui.window().has_winit_window()
+        {
+            fresh.set(false);
+            crate::window::centre(&ui);
+            crate::window::sync_title_bar(&ui);
+            update_minimize_hint(&ui);
+        }
         match event {
             W::KeyboardInput { .. }
             | W::CursorMoved { .. }
@@ -122,14 +142,6 @@ pub fn run() -> Result<(), String> {
         ui.show()
             .map_err(|e| format!("cannot show the window: {e}"))?;
     }
-    // The window system's own window exists only once the window is shown. Windows puts a new window wherever
-    // it likes, so move it to the middle; then the title bar follows the theme and the taskbar gets its icon.
-    if !start_hidden {
-        crate::window::centre(&ui);
-    }
-    crate::window::sync_title_bar(&ui);
-    crate::window::sync_taskbar_icon(&ui);
-    update_minimize_hint(&ui);
     // Another copy that was started asks for this window through the guard's request file. The timer keeps
     // the guard, and so the lock, until the program ends.
     let _wake = guard.map(|guard| {
@@ -169,6 +181,27 @@ fn default_renderer(windows: bool, slint_backend: Option<&OsStr>) -> Option<&'st
     (windows && !chosen_by_user).then_some("software")
 }
 
+/// What the window system is told about the window when it creates it: the name or icon by which the
+/// desktop knows it.
+fn window_identity(attrs: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+    taskbar_icon(name_window(attrs))
+}
+
+/// Windows keeps two icons per window: the small one in the title bar, which the interface's `icon` sets,
+/// and the big one that the taskbar and Alt+Tab draw, which nothing sets unless the program asks. The big
+/// one comes from the program's own icon (number 1 in `packaging/windows/passvault.rc`).
+#[cfg(windows)]
+fn taskbar_icon(attrs: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+    use winit::platform::windows::{IconExtWindows as _, WindowAttributesExtWindows as _};
+    attrs.with_taskbar_icon(winit::window::Icon::from_resource(1, None).ok())
+}
+
+/// Elsewhere the taskbar uses the window's icon or, on Linux, the desktop file's.
+#[cfg(not(windows))]
+fn taskbar_icon(attrs: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+    attrs
+}
+
 /// Names the window "passvault" so the desktop can match it to `packaging/linux/passvault.desktop` and
 /// show that file's icon in the taskbar. Only the Linux window systems (Wayland and X11) have such a
 /// name; winit does not even compile their extension traits on Windows or macOS.
@@ -197,7 +230,8 @@ fn bring_to_front(ui: &AppWindow) {
     let minimized = crate::window::is_minimized(ui);
     let was_up = ui.window().is_visible() && !minimized;
     // A hidden window still exists (except on Wayland), so it can be moved before it appears: no jump. A
-    // minimised one reports the size of its icon, so it is moved after it is restored instead.
+    // minimised one reports the size of its icon, so it is moved after it is restored instead. A window
+    // that started hidden does not exist yet; it was given its place when the event loop started.
     if !was_up && !minimized {
         crate::window::centre(ui);
     }
@@ -206,13 +240,11 @@ fn bring_to_front(ui: &AppWindow) {
         w.set_minimized(false);
         w.focus_window();
     });
-    // The very first show of a window that started hidden creates it, so the move above had nothing to move.
-    if !was_up {
+    // A minimised window could not be moved until it was restored.
+    if minimized {
         crate::window::centre(ui);
     }
     crate::window::sync_title_bar(ui);
-    crate::window::sync_taskbar_icon(ui);
-    update_minimize_hint(ui);
 }
 
 fn wire_tray(app: &Rc<RefCell<App>>, ui: &AppWindow, tray: &Rc<AppTray>) {
@@ -286,10 +318,16 @@ fn wire_tray(app: &Rc<RefCell<App>>, ui: &AppWindow, tray: &Rc<AppTray>) {
                 tray.global::<TrayState>().set_can_lock(open);
             }
         }));
-        let ui = ui.as_weak();
+        let hidden = ui.as_weak();
         a.hooks.hide_window = Some(Box::new(move || {
-            if let Some(ui) = ui.upgrade() {
+            if let Some(ui) = hidden.upgrade() {
                 let _ = ui.hide();
+            }
+        }));
+        let ui = ui.as_weak();
+        a.hooks.minimize_window = Some(Box::new(move || {
+            if let Some(ui) = ui.upgrade() {
+                ui.window().set_minimized(true);
             }
         }));
     }

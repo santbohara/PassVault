@@ -7,17 +7,21 @@
 //!
 //! The window is also kept in the middle of the screen: when the program starts, when it is brought back from
 //! the tray or by a second copy, and whenever the size changes between the small and the full state.
-//! [`centred`] is the arithmetic; [`centre`] carries it out. (Wayland lets a program choose its size but not
-//! its place; the desktop decides, so there this does nothing.)
+//! [`centred`] is the arithmetic; [`centre`] carries it out, and [`PlaceAtStart`] does it for a window that
+//! does not exist yet. (Wayland lets a program choose its size but not its place; the desktop decides, so
+//! there this does nothing.)
+//!
+//! A minimised window is never resized: Windows throws the new size away. A vault that locks while the
+//! window is minimised leaves it at its size, so it comes back exactly where it was.
 //!
 //! What the window system does with these requests (a maximised window being restored, a size being
 //! honoured) can only be seen on a real window, not in the in-memory windows the tests use.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::winit_030::{WinitWindowAccessor as _, winit};
+use slint::winit_030::{CustomApplicationHandler, EventResult, WinitWindowAccessor as _, winit};
 use slint::{ComponentHandle as _, LogicalSize, Timer};
 use vault_ui::{AppWindow, Screen, Shell, Theme};
 
@@ -129,7 +133,8 @@ impl Fitter {
     /// Call after the screen has changed.
     pub fn screen_changed(&mut self, ui: &AppWindow, screen: Screen) {
         let window = ui.window();
-        if window.is_fullscreen() {
+        // Nothing is remembered or resized while minimised, so the window comes back as it was left.
+        if window.is_fullscreen() || is_minimized(ui) {
             return;
         }
         let shell = ui.global::<Shell>();
@@ -196,6 +201,9 @@ fn settle(
             return;
         }
         let Some(strong) = ui.upgrade() else { return };
+        if is_minimized(&strong) {
+            return;
+        }
         let window = strong.window();
         let still_maximized = window
             .with_winit_window(winit::window::Window::is_maximized)
@@ -205,11 +213,11 @@ fn settle(
             return;
         }
         window.set_size(LogicalSize::new(size.width, size.height));
+        // A window that grew or shrank from its top-left corner would sit off-centre. Before maximising, so
+        // that "restore" later brings it back to the middle too.
+        centre_with(&strong, Some(size));
         if maximize {
             window.set_maximized(true);
-        } else {
-            // A window that grew or shrank from its top-left corner would sit off-centre.
-            centre_with(&strong, Some(size));
         }
     });
 }
@@ -265,6 +273,54 @@ fn centre_with(ui: &AppWindow, inner: Option<Size>) {
     });
 }
 
+/// The frame Windows puts around a window (borders and title bar), in logical pixels, on top of the inner
+/// size. Other systems differ a little; [`centre`] corrects the place once the window exists.
+const FRAME: (f32, f32) = (15.0, 38.0);
+
+/// Chooses the middle of the main monitor for the window before the window system creates it.
+///
+/// Slint creates the real window only once the event loop runs, so [`centre`] has nothing to move before
+/// then. Moving it afterwards shows: the window appears in one place and jumps to another.
+pub struct PlaceAtStart {
+    /// The interface, filled in once it has been built.
+    pub ui: Rc<OnceCell<slint::Weak<AppWindow>>>,
+}
+
+impl std::fmt::Debug for PlaceAtStart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PlaceAtStart").finish_non_exhaustive()
+    }
+}
+
+impl CustomApplicationHandler for PlaceAtStart {
+    fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) -> EventResult {
+        if let Some(ui) = self.ui.get().and_then(slint::Weak::upgrade)
+            && let Some(monitor) = event_loop
+                .primary_monitor()
+                .or_else(|| event_loop.available_monitors().next())
+        {
+            let shell = ui.global::<Shell>();
+            let (width, height) = if wants_small(shell.get_screen()) {
+                (shell.get_small_width(), shell.get_small_height())
+            } else {
+                (shell.get_full_width(), shell.get_full_height())
+            };
+            let outer: winit::dpi::PhysicalSize<u32> =
+                winit::dpi::LogicalSize::new(width + FRAME.0, height + FRAME.1)
+                    .to_physical(monitor.scale_factor());
+            let origin = monitor.position();
+            let size = monitor.size();
+            let (x, y) = centred(
+                (origin.x, origin.y),
+                (size.width, size.height),
+                (outer.width, outer.height),
+            );
+            ui.window().set_position(slint::PhysicalPosition::new(x, y));
+        }
+        EventResult::Propagate
+    }
+}
+
 /// Whether the window system says the window is minimised (a hidden window is not).
 #[must_use]
 pub fn is_minimized(ui: &AppWindow) -> bool {
@@ -272,46 +328,6 @@ pub fn is_minimized(ui: &AppWindow) -> bool {
         .with_winit_window(winit::window::Window::is_minimized)
         .flatten()
         .unwrap_or(false)
-}
-
-/// Gives Windows the picture for the window's button in the taskbar.
-///
-/// Windows keeps two icons per window: the small one in the title bar, which is what the interface's `icon`
-/// sets, and the big one that the taskbar and Alt+Tab draw. Nothing sets the big one unless the program asks,
-/// so the taskbar showed a blank button. Other window systems take the icon from the one set already (or, on
-/// Linux, from the desktop file), so there this does nothing.
-///
-/// The window system's own window exists only once the window is shown; call it after every `show()`.
-pub fn sync_taskbar_icon(ui: &AppWindow) {
-    #[cfg(windows)]
-    {
-        use winit::platform::windows::WindowExtWindows as _;
-        let icon = taskbar_icon(ui);
-        let _ = ui.window().with_winit_window(|w| w.set_taskbar_icon(icon));
-    }
-    #[cfg(not(windows))]
-    let _ = ui;
-}
-
-/// The taskbar picture as the window system wants it, made once.
-#[cfg(windows)]
-fn taskbar_icon(ui: &AppWindow) -> Option<winit::window::Icon> {
-    use std::cell::OnceCell;
-    thread_local! {
-        static ICON: OnceCell<Option<winit::window::Icon>> = const { OnceCell::new() };
-    }
-    ICON.with(|cell| {
-        cell.get_or_init(|| {
-            let pixels = ui.global::<Shell>().get_taskbar_icon().to_rgba8()?;
-            winit::window::Icon::from_rgba(
-                pixels.as_bytes().to_vec(),
-                pixels.width(),
-                pixels.height(),
-            )
-            .ok()
-        })
-        .clone()
-    })
 }
 
 /// Makes the window's title bar match the theme the user chose: light, dark, or (for "system") whatever

@@ -67,7 +67,8 @@ export component VaultScreen inherits Rectangle {
             if event.text == " " { VaultUi.toggle-reveal(); return accept; }
             if event.text == Key.DownArrow { VaultUi.move-selection(1); return accept; }
             if event.text == Key.UpArrow { VaultUi.move-selection(-1); return accept; }
-            if event.text == Key.Escape {
+            // Escape undoes a selection of several entries; otherwise it is left for the window (lock).
+            if event.text == Key.Escape && VaultUi.selected-count > 1 {
                 VaultUi.clear-selection();
                 return accept;
             }

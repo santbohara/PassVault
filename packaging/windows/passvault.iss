@@ -41,6 +41,8 @@ WizardStyle=modern
 LicenseFile={#Files}\LICENSE
 UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\passvault.exe
+; The icon of the setup program itself. The installed programs carry their own, embedded at build time.
+SetupIconFile=passvault.ico
 ; Offer to close a running PassVault instead of failing on a locked file.
 CloseApplications=yes
 RestartApplications=no

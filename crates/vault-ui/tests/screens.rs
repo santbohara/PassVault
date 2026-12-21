@@ -571,6 +571,16 @@ fn open_vault(ui: &AppWindow, view: ViewMode, selected: &str) {
     v.set_totp_seconds(21);
 }
 
+/// The dark half of the README's picture (the light half is `vault-list-light`): the same screen, only
+/// the theme differs. `tools/gen_readme_screenshot.py` puts the two together.
+#[test]
+fn vault_list_view_dark_for_the_readme() {
+    let (h, ui) = window(1280, 800);
+    open_vault(&ui, ViewMode::List, "e2");
+    ui.global::<Theme>().set_mode(2);
+    shot(&h, "readme-dark");
+}
+
 #[test]
 fn vault_list_view() {
     let (h, ui) = window(1280, 800);

@@ -10,11 +10,9 @@ Written in Rust for Windows, Linux and macOS. A modern take on the idea behind K
 > a copy of your vault file. See [`PLAN.md`](PLAN.md) for the full feature list, decisions and roadmap, and
 > the clickable design mock-up linked at its top.
 
-![PassVault's list view: the entries on the left, the details of the selected entry on the right, in the light theme](docs/images/vault-list-light.png)
+![PassVault with a vault open: the entries on the left and the details of the selected entry on the right, shown half in the light theme and half in the dark theme](docs/images/vault-light-dark.png)
 
-![PassVault's table view with sortable columns, in the dark theme](docs/images/vault-table-dark.png)
-
-*The list view (light theme) and the table view (dark theme). Every entry shown is made-up sample data.*
+*The same screen in the light and the dark theme. Every entry shown is made-up sample data.*
 
 ## Principles
 

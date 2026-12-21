@@ -7,6 +7,23 @@ tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+- **Esc locks and minimizes.** Press Escape and the vault locks and the window goes to the taskbar, or to
+  the tray if *Minimize to tray* is on. An open dialog, menu or search is closed first.
+
+### Fixed
+- **Windows: the taskbar button, the Start menu and shortcuts had no icon.** The fix announced in 0.3.0
+  did not work: it ran before the window existed. The icon is now set when the window is created, and it is
+  also built into `passvault.exe` and the installer.
+- **The window no longer jumps into place when it opens.** For the same reason it did not start in the
+  middle of the screen; its place is now chosen before it is created.
+- **Windows: a vault that locked while the window was minimized** (by default it does) left the program
+  wrong about the window's size. A minimized window now comes back exactly as it was, showing the unlock
+  screen; it takes the small size again the next time it locks while on screen.
+- **Un-maximizing after unlocking** put the window off-center.
+- **Esc in the search box** cleared the results but left the typed words in the box.
+- **The password strength dot covered the mask** in a narrow table column. It now leads the cell.
+
 ## [0.3.0] - 2026-12-17
 
 Adds a choice of row density, starts the sidebar closed, keeps the window in the middle of the screen,

@@ -10,3 +10,7 @@ crates/vault-import/tests/fixtures/** -text
 # Known-answer test vectors and the word list the generator embeds.
 crates/vault-core/tests/vectors/** -text
 crates/vault-core/data/** -text
+
+# Pictures.
+*.ico binary
+*.png binary

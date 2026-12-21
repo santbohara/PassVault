@@ -58,9 +58,10 @@ export component VaultHeader inherits Rectangle {
                 height: 38px;
                 icon: "search";
                 placeholder: "Search entries, tags, URLs…";
-                text: VaultUi.query;
+                text <=> VaultUi.query;
                 edited(text) => { VaultUi.query-edited(text); }
-                escaped => { VaultUi.query-edited(""); }
+                takes-escape: VaultUi.query != "";
+                escaped => { VaultUi.query = ""; VaultUi.query-edited(""); }
                 VerticalLayout { alignment: center; PvKey { text: "Ctrl F"; } }
             }
         }

@@ -135,9 +135,9 @@ export global Shell {
     in property <string> toast;
     in property <bool> toast-is-error: false;
     in property <string> version: "0.0.0";
-    /// The picture the taskbar shows for the window. Windows draws the taskbar button from a separate icon
-    /// (the window's own icon is only the small one in the title bar), so the program hands it this one.
-    out property <image> taskbar-icon: @image-url("../assets/tray-64.png");
+    /// Escape was pressed and nothing on screen had a use for it: no dialog or menu to close, no search
+    /// to clear. The program locks the vault and minimises.
+    callback escape-pressed();
     /// The size of the window. The unlock and welcome screens use the small one; every other screen uses
     /// the full one. The program reads these to resize the window when the screen changes.
     /// It is wider than tall, like a dialog, and the least it can be made.

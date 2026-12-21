@@ -17,6 +17,8 @@ export component PvField inherits Rectangle {
     callback edited(string);
     callback accepted();
     callback escaped();
+    /// Whether Escape means something to this box. If not, it goes on to whatever is behind it.
+    in property <bool> takes-escape: false;
 
     public function focus-field() { input.focus(); }
     public function select-field() { input.select-all(); }
@@ -69,7 +71,7 @@ export component PvField inherits Rectangle {
                 edited => { root.edited(self.text); }
                 accepted => { root.accepted(); }
                 key-pressed(event) => {
-                    if event.text == Key.Escape {
+                    if event.text == Key.Escape && root.takes-escape {
                         root.escaped();
                         return accept;
                     }
