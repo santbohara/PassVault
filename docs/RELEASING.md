@@ -11,8 +11,10 @@ Nobody uploads files by hand.
    `cargo check` so `Cargo.lock` follows.
 3. Move the items under `## [Unreleased]` in `CHANGELOG.md` to a new `## [X.Y.Z] - YYYY-MM-DD` section.
    The release notes are taken from that section, and the workflow fails if it is missing.
-4. Commit: `git commit -am "Release vX.Y.Z"`, push to `main`, wait for CI.
-5. Tag and push:
+4. `main` only takes changes through a pull request. Commit on a branch
+   (`git switch -c release-vX.Y.Z && git commit -am "Release vX.Y.Z"`), push it, open a pull request,
+   merge it once its checks have passed, and wait for CI on `main`.
+5. Update your copy (`git switch main && git pull`), then tag and push:
 
    ```bash
    git tag -s vX.Y.Z -m "PassVault X.Y.Z"   # or -a if you do not sign tags
@@ -95,7 +97,9 @@ notarisation are planned for the v1.0.0 milestone.
 
 ## If something goes wrong
 
-- A failed run before **publish** leaves no release: fix the problem on `main`, delete the tag
+- A job that ends as *cancelled* with "The job was not acquired by Runner of type hosted" never started:
+  GitHub had no machine free (seen with macOS). Nothing is wrong with the code; use **Re-run failed jobs**.
+- A failed run before **publish** leaves no release: fix the problem on `main` (through a pull request), delete the tag
   (`git push --delete origin vX.Y.Z && git tag -d vX.Y.Z`), and tag again.
 - Never move or reuse a tag that has a published release. Publish a new patch version instead; people
   may already have the old files and their checksums.
