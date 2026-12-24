@@ -29,13 +29,18 @@ slint = { version = "1.19", default-features = false, features = [
     "system-tray",
 ] }
 
-# Slint finds system fonts through fontconfig on Linux. Loading the library at run time (instead of
-# linking it) means building needs no `libfontconfig-dev` package, and the program still starts on a
-# machine without it, using the bundled fonts.
 # Headless rendering for tests (screenshots). Never part of the application.
 png = { version = "0.18", optional = true }
 
 [target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
+# Slint finds system fonts through fontconfig on Linux. Loading the library at run time (instead of
+# linking it) means building needs no `libfontconfig-dev` package, and the program still starts on a
+# machine without it, using the bundled fonts.
+#
+# PassVault never calls `fontique` itself: this line only switches that feature on in the copy Slint
+# uses. So the version must be the one Slint depends on (`cargo tree -i fontique`), and it moves only
+# together with Slint. A different version adds a second copy, and Slint's no longer compiles.
+# Dependabot is told to leave it alone (.github/dependabot.yml).
 fontique = { version = "0.12", features = ["fontconfig-dlopen"] }
 
 [build-dependencies]
