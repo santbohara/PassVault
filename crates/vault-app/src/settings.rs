@@ -61,6 +61,28 @@ pub const BIN_DAYS: [u32; 4] = [7, 30, 90, 0];
 /// The labels for [`BIN_DAYS`].
 pub const BIN_LABELS: [&str; 4] = ["7 days", "30 days", "90 days", "Forever"];
 
+/// The colour palettes, by the name that is stored. The interface has the colours, in the same order
+/// (`palettes.slint`, written by `tools/gen_palettes.py`).
+pub const PALETTES: [&str; 15] = [
+    "passvault",
+    "soft",
+    "midnight",
+    "contrast",
+    "gnome",
+    "nord",
+    "campbell",
+    "dracula",
+    "gruvbox",
+    "horizon",
+    "linux",
+    "solarized",
+    "tango",
+    "vscode",
+    "xterm",
+];
+/// How many accent choices there are (see [`Settings::accent`]).
+pub const ACCENTS: usize = 7;
+
 /// Colour mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -154,12 +176,18 @@ pub struct Recent {
 pub struct Settings {
     /// Colour mode.
     pub theme: ThemeMode,
-    /// Look of the light scheme (0 default, 1 soft, 2 high contrast).
-    pub light_style: usize,
-    /// Look of the dark scheme (0 default, 1 dimmed, 2 midnight, 3 high contrast).
-    pub dark_style: usize,
-    /// Accent colour (0 teal, 1 blue, 2 violet, 3 pink, 4 orange, 5 graphite).
+    /// The colour palette: one of [`PALETTES`].
+    pub palette: String,
+    /// Accent colour: 0 the palette's own, or one of its colours (1 blue, 2 violet, 3 pink, 4 orange,
+    /// 5 graphite, 6 green).
     pub accent: usize,
+    /// Until 0.4 the light and dark schemes each had a style instead of a palette. Only read, to carry an
+    /// old choice over (see [`Settings::sanitise`]).
+    #[serde(rename = "light_style", skip_serializing)]
+    pub old_light_style: usize,
+    /// See [`Settings::old_light_style`].
+    #[serde(rename = "dark_style", skip_serializing)]
+    pub old_dark_style: usize,
     /// Index into [`AUTO_LOCK_SECONDS`].
     pub auto_lock: usize,
     /// Lock when the window is minimised.
@@ -186,6 +214,12 @@ pub struct Settings {
     /// The widths in pixels that the user dragged columns to, by column key (`"title"` is the Title
     /// column). A column with no entry shares the free space with the other such columns.
     pub table_widths: BTreeMap<String, u32>,
+    /// The size of the vault window in logical pixels, as the user last left it (0: not known yet).
+    pub window_width: u32,
+    /// See [`Settings::window_width`].
+    pub window_height: u32,
+    /// Whether the vault window was maximised.
+    pub window_maximized: bool,
     /// Recently opened vaults, most recent first.
     pub recents: Vec<Recent>,
 }
@@ -194,9 +228,10 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: ThemeMode::System,
-            light_style: 0,
-            dark_style: 0,
+            palette: PALETTES[0].to_owned(),
             accent: 0,
+            old_light_style: 0,
+            old_dark_style: 0,
             auto_lock: 2,
             lock_on_minimize: true,
             clipboard_clear: 1,
@@ -209,6 +244,9 @@ impl Default for Settings {
             sidebar_open: false,
             table_columns: DEFAULT_COLUMNS.iter().map(|c| (*c).to_owned()).collect(),
             table_widths: BTreeMap::new(),
+            window_width: 0,
+            window_height: 0,
+            window_maximized: false,
             recents: Vec::new(),
         }
     }
@@ -315,8 +353,52 @@ impl Settings {
         self.recents.retain(|r| r.path != path);
     }
 
-    /// Clamps indexes that came from a file edited by hand or by a newer version.
+    /// The number the interface uses for the palette.
+    #[must_use]
+    pub fn palette_index(&self) -> i32 {
+        PALETTES
+            .iter()
+            .position(|p| *p == self.palette)
+            .and_then(|i| i32::try_from(i).ok())
+            .unwrap_or(0)
+    }
+
+    /// Chooses a palette by the interface's number. Returns whether it is another one than before.
+    pub fn choose_palette(&mut self, index: i32) -> bool {
+        let Some(name) = usize::try_from(index).ok().and_then(|i| PALETTES.get(i)) else {
+            return false;
+        };
+        let changed = self.palette != *name;
+        if changed {
+            (*name).clone_into(&mut self.palette);
+        }
+        changed
+    }
+
+    /// Clamps indexes that came from a file edited by hand or by a newer version, and brings over what an
+    /// older version stored differently.
     fn sanitise(&mut self) {
+        // The style that was in use most says which palette comes closest: "soft" and "dimmed" are now the
+        // two halves of one palette, and so are the two high-contrast styles.
+        let light = ["passvault", "soft", "contrast"].get(self.old_light_style);
+        let dark = ["passvault", "soft", "midnight", "contrast"].get(self.old_dark_style);
+        let (first, second) = if self.theme == ThemeMode::Light {
+            (light, dark)
+        } else {
+            (dark, light)
+        };
+        if let Some(name) = [first, second]
+            .into_iter()
+            .flatten()
+            .find(|p| **p != PALETTES[0])
+        {
+            (*name).clone_into(&mut self.palette);
+        }
+        (self.old_light_style, self.old_dark_style) = (0, 0);
+        if !PALETTES.contains(&self.palette.as_str()) {
+            PALETTES[0].clone_into(&mut self.palette);
+        }
+        self.accent = self.accent.min(ACCENTS - 1);
         self.auto_lock = self.auto_lock.min(AUTO_LOCK_SECONDS.len() - 1);
         self.clipboard_clear = self.clipboard_clear.min(CLIPBOARD_SECONDS.len() - 1);
         self.recents.truncate(MAX_RECENTS);
@@ -344,15 +426,19 @@ pub fn narrowest(key: &str) -> u32 {
     }
 }
 
-/// The least width the table gives a column that shares the free space.
+/// The least width the table gives a column that shares the free space: enough for its title and for values
+/// that are no use cut short, such as a date without its year.
 #[must_use]
 pub fn auto_min_width(key: &str) -> u32 {
-    if key == TITLE_COLUMN {
-        return 200;
-    }
-    match TABLE_COLUMNS.iter().find(|c| c.0 == key) {
-        Some(c) if c.2 > 0 => NARROWEST_COLUMN,
-        _ => 80,
+    match key {
+        TITLE_COLUMN => 200,
+        "modified" | "created" => 100,
+        "password" => 92,
+        "strength" => 88,
+        "favourite" => 76,
+        "expires" => 68,
+        "username" | "url" | "notes" => 80,
+        _ => NARROWEST_COLUMN,
     }
 }
 
@@ -651,9 +737,9 @@ mod tests {
     #[test]
     fn the_least_width_of_the_table_follows_the_columns_and_their_widths() {
         let mut s = Settings::default();
-        // Title 200, username 80, password 56, address 80, group 56, expires 56, modified 56, plus the
+        // Title 200, username 80, password 92, address 80, group 56, expires 68, modified 100, plus the
         // tick box and the row menu.
-        assert_eq!(s.table_min_width(), 88 + 200 + 80 + 56 + 80 + 56 + 56 + 56);
+        assert_eq!(s.table_min_width(), 88 + 200 + 80 + 92 + 80 + 56 + 68 + 100);
         let before = s.table_min_width();
         s.set_column_width("url", 400);
         assert_eq!(s.table_min_width(), before - 80 + 400);
@@ -697,6 +783,40 @@ mod tests {
         assert_eq!(Density::from_index(-1), Density::Default);
         assert_eq!(Density::from_index(99), Density::Default);
         assert_eq!(DENSITY_LABELS.len(), 3);
+    }
+
+    #[test]
+    fn an_old_files_styles_become_the_nearest_palette() {
+        let read = |json: &str| {
+            let mut s: Settings = serde_json::from_str(json).unwrap();
+            s.sanitise();
+            s
+        };
+        for (json, palette) in [
+            (r#"{"theme":"dark"}"#, "passvault"),
+            (r#"{"theme":"dark","dark_style":1}"#, "soft"),
+            (
+                r#"{"theme":"system","dark_style":2,"light_style":1}"#,
+                "midnight",
+            ),
+            (
+                r#"{"theme":"light","dark_style":2,"light_style":1}"#,
+                "soft",
+            ),
+            (r#"{"theme":"light","dark_style":3}"#, "contrast"),
+            (r#"{"dark_style":99,"light_style":2}"#, "contrast"),
+            (r#"{"palette":"nord"}"#, "nord"),
+            (r#"{"palette":"from-the-future"}"#, "passvault"),
+        ] {
+            assert_eq!(read(json).palette, palette, "{json}");
+        }
+        // The old fields are not written again, so the choice is only carried over once.
+        let mut s = read(r#"{"dark_style":2,"accent":3}"#);
+        assert_eq!((s.palette_index(), s.accent), (2, 3));
+        assert!(s.choose_palette(0) && !s.choose_palette(0) && !s.choose_palette(77));
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(!json.contains("_style"), "{json}");
+        assert_eq!(read(&json).palette, "passvault");
     }
 
     #[test]

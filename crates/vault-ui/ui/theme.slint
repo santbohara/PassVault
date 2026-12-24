@@ -1,78 +1,91 @@
-// Design tokens, taken from the approved design (design/canvas). Every colour in the interface comes from
-// here, so light, dark and "follow the system" are one switch.
+// Design tokens. Every colour, size and speed in the interface comes from here, so light, dark, "follow the
+// system" and the palettes are each one switch.
 import { Palette } from "std-widgets.slint";
+import { Palettes, Scheme } from "palettes.slint";
 
 export global Theme {
     /// 0 = follow the system, 1 = light, 2 = dark. Set from the user's settings.
     in property <int> mode: 0;
     out property <bool> dark: root.mode == 2 || (root.mode == 0 && Palette.color-scheme == ColorScheme.dark);
-
-    /// Look of the light scheme: 0 default, 1 soft (warm paper), 2 high contrast.
-    in property <int> light-style: 0;
-    /// Look of the dark scheme: 0 default, 1 dimmed, 2 midnight (blue), 3 high contrast.
-    in property <int> dark-style: 0;
-    /// Accent colour: 0 teal, 1 blue, 2 violet, 3 pink, 4 orange, 5 graphite.
+    /// Which of `Palettes` is in use. Each has a light and a dark scheme.
+    in property <int> palette: 0;
+    /// Accent colour: 0 the palette's own, 1 blue, 2 violet, 3 pink, 4 orange, 5 neutral, 6 green.
     in property <int> accent-index: 0;
+    /// Whether things fade and slide. Tests turn it off to draw the final state straight away.
+    in property <bool> motion: true;
+    out property <duration> quick: root.motion ? 120ms : 0ms;
+    out property <duration> calm: root.motion ? 180ms : 0ms;
+
     // Out-of-range values (from a settings file written by another version) fall back to the ends.
-    private property <int> ls: Math.clamp(root.light-style, 0, 2);
-    private property <int> ds: Math.clamp(root.dark-style, 0, 3);
-    private property <int> ac: Math.clamp(root.accent-index, 0, 5);
+    private property <int> chosen: Math.clamp(root.palette, 0, Palettes.names.length - 1);
+    private property <Scheme> s: root.dark ? Palettes.dark[root.chosen] : Palettes.light[root.chosen];
+    /// Which of the palette's six colours is the accent.
+    out property <int> accent-hue: root.accent-index == 1 ? 1 : root.accent-index == 2 ? 3 : root.accent-index == 3 ? 4
+        : root.accent-index == 4 ? 2 : root.accent-index == 5 ? 5 : root.accent-index == 6 ? 0 : root.s.own;
 
     // Surfaces
-    out property <color> bg: root.dark ? [#0D1014, #22272E, #0B1020, #000000][root.ds] : [#F4F5F7, #F3F1EC, #FFFFFF][root.ls];          // window background, sidebar
-    out property <color> surface: root.dark ? [#14181E, #2D333B, #111830, #0A0C10][root.ds] : [#FFFFFF, #FBFAF7, #FFFFFF][root.ls];     // header, panels, cards
-    out property <color> raised: root.dark ? [#1A2028, #333A43, #172040, #151B23][root.ds] : [#F9FAFB, #F6F4EF, #F2F2F2][root.ls];      // table header, inputs at rest
-    out property <color> line: root.dark ? [#262E39, #444C56, #26325A, #7A828E][root.ds] : [#E2E5EA, #DEDACF, #7B828C][root.ls];        // borders and dividers
-    out property <color> hover: root.dark ? [#1A2028, #373E47, #172040, #1C232C][root.ds] : [#ECEEF2, #EBE8E0, #E4E4E4][root.ls];       // row and button hover
+    out property <color> bg: root.s.bg;                 // window background, sidebar
+    out property <color> surface: root.s.surface;       // header, panels, cards
+    out property <color> raised: root.s.raised;         // table header, strips in dialogs
+    out property <color> line: root.s.line;             // borders and dividers
+    out property <color> hover: root.s.hover;           // row and button hover
+    out property <color> scrim: root.dark ? #000000A8 : #0F172A5C;
+    out property <color> shadow: root.dark ? #00000080 : #0F172A2E;
 
     // Text
-    out property <color> text: root.dark ? [#E9EDF2, #ADBAC7, #E6EBFA, #FFFFFF][root.ds] : [#161A20, #1F1D1A, #000000][root.ls];
-    out property <color> muted: root.dark ? [#A0AAB8, #909DAB, #9FABCB, #C9D1D9][root.ds] : [#5A6372, #66615A, #353B44][root.ls];
+    out property <color> text: root.s.text;
+    out property <color> muted: root.s.muted;
 
-    // Accent and its tints (the colour is chosen in the settings)
-    out property <color> accent: root.dark
-        ? [#2DBFAA, #6EA3FF, #A78BFA, #F472B6, #FB923C, #CBD5E1][root.ac]
-        : [#0B7A6F, #1D5FCE, #6B3FD6, #C21F6B, #B45309, #374151][root.ac];
-    out property <color> accent-fg: root.dark   // text on an accent background
-        ? [#04201B, #06142E, #1A0B40, #3A0620, #2B1200, #0F172A][root.ac]
-        : #FFFFFF;
-    out property <color> accent-soft: root.dark // selected row, soft badge
-        ? [#12312C, #14233F, #241A45, #3A1428, #3A2210, #2A313C][root.ac]
-        : [#E1F3F0, #E3ECFB, #EEE8FB, #FBE6EF, #FDEBD6, #E5E7EB][root.ac];
-    out property <color> accent-text: root.dark // accent-coloured text on soft
-        ? [#4FDCC7, #8DB7FF, #C0A8FF, #F79CCB, #FDAE6B, #E2E8F0][root.ac]
-        : [#0B6B61, #1A4FB0, #5A31BE, #A3195A, #924208, #1F2937][root.ac];
-
-    /// The accent colours as shown in the settings, for the scheme in use.
-    out property <[color]> accent-swatches: root.dark
-        ? [#2DBFAA, #6EA3FF, #A78BFA, #F472B6, #FB923C, #CBD5E1]
-        : [#0B7A6F, #1D5FCE, #6B3FD6, #C21F6B, #B45309, #374151];
+    // Accent and its tints
+    out property <color> accent: root.s.solid[root.accent-hue];
+    out property <color> accent-fg: root.s.on-solid[root.accent-hue];   // text on an accent background
+    out property <color> accent-soft: root.s.soft[root.accent-hue];     // selected row, soft badge
+    out property <color> accent-text: root.s.ink[root.accent-hue];      // accent-coloured text
 
     // Status
-    out property <color> warn: root.dark ? #F2A34A : #9A4A08;
-    out property <color> warn-soft: root.dark ? #33260F : #FEF3E2;
-    out property <color> danger: root.dark ? #FF8A80 : #B42318;
-    out property <color> info: root.dark ? #8DB2FF : #2456C8;
+    out property <color> star: root.s.star;             // the mark of a favourite (never text)
+    out property <color> warn: root.s.warn;
+    out property <color> warn-soft: root.s.warn-soft;
+    out property <color> danger: root.s.danger;
+    out property <color> danger-soft: root.s.danger-soft;
+    out property <color> danger-solid: root.s.danger-solid;
+    out property <color> on-danger: root.s.on-danger;
+    out property <color> info: root.s.info;
+    out property <color> good: root.s.good;
 
-    // Colours for entry monogram avatars; an entry stores an index into this list.
-    out property <[color]> avatar: [#0F766E, #1D4ED8, #9A4A08, #6D28D9, #BE185D, #475569];
+    /// The palette's six colours at full strength, to choose an entry's colour or the accent from.
+    out property <[color]> hues: root.s.solid;
 
     // Type and shape
     out property <string> font-sans: "Inter";
     out property <string> font-mono: "JetBrains Mono";
-    out property <length> radius: 10px;
+    out property <length> control: 36px;        // height of buttons and text boxes
+    out property <length> radius: 8px;
     out property <length> radius-small: 6px;
-    out property <length> radius-large: 14px;
+    out property <length> radius-large: 12px;
 
-    /// A colour for an entry's avatar. Out-of-range values wrap, so any stored index is safe.
-    pure public function avatar-color(index: int) -> color {
-        return root.avatar[Math.mod(Math.max(index, 0), 6)];
+    /// The tile behind an entry's letter, and the letter. Out-of-range values wrap, so any stored index is safe.
+    pure public function tile(index: int) -> color {
+        return root.s.tint[Math.mod(Math.max(index, 0), 6)];
+    }
+    pure public function tile-ink(index: int) -> color {
+        return root.s.ink[Math.mod(Math.max(index, 0), 6)];
     }
 
     /// Strength rating 0 (very weak) to 4 (very strong) as a colour.
     pure public function strength-color(rating: int) -> color {
-        return rating <= 1 ? root.danger : rating == 2 ? root.warn : rating == 3 ? root.info : root.accent;
+        return rating <= 1 ? root.danger : rating == 2 ? root.warn : rating == 3 ? root.info : root.good;
     }
+}
+
+/// The hint that appears when the mouse rests on a button that has no words on it. The button fills this in;
+/// the window draws it, above everything else.
+export global Tip {
+    in-out property <string> text;
+    /// The middle of the button's lower edge, and the button's height.
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> clear;
 }
 
 /// How much room each row of the entry list and the table takes, like the display density of a mail client:

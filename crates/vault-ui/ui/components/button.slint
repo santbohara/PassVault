@@ -1,8 +1,9 @@
-import { Theme } from "../theme.slint";
+import { Theme, Tip } from "../theme.slint";
 import { Icon } from "../icons.slint";
 
-/// A push button. `kind` is "primary" (filled accent), "secondary" (outlined), "ghost" (no frame) or
-/// "danger" (red text). Reachable with Tab and activated with Space or Enter.
+/// A push button. `kind` is "primary" (filled accent), "secondary" (outlined), "ghost" (no frame), "danger"
+/// (outlined, red text) or "danger-solid" (filled red, for the button that really does it). Reachable with Tab
+/// and activated with Space or Enter.
 export component PvButton inherits Rectangle {
     in property <string> text;
     in property <string> icon;
@@ -13,23 +14,28 @@ export component PvButton inherits Rectangle {
     horizontal-stretch: 0;
     callback clicked;
 
-    private property <bool> primary: root.kind == "primary";
+    private property <bool> filled: root.kind == "primary" || root.kind == "danger-solid";
+    private property <color> fill: root.kind == "danger-solid" ? Theme.danger-solid : Theme.accent;
     private property <color> ink: !root.enabled ? Theme.muted
-        : root.primary ? Theme.accent-fg
+        : root.kind == "primary" ? Theme.accent-fg
+        : root.kind == "danger-solid" ? Theme.on-danger
         : root.kind == "danger" ? Theme.danger
         : Theme.text;
 
-    height: 38px;
+    height: Theme.control;
     min-width: self.height;
     border-radius: Theme.radius;
-    border-width: root.kind == "secondary" || fs.has-focus ? 1px : 0px;
-    border-color: fs.has-focus ? Theme.accent : Theme.line;
+    border-width: fs.has-focus ? 2px : root.kind == "secondary" || root.kind == "danger" ? 1px : 0px;
+    border-color: fs.has-focus ? (root.filled ? Theme.text : Theme.accent) : Theme.line;
     background: !root.enabled ? Theme.raised
-        : root.primary ? (ta.pressed ? Theme.accent.darker(0.15) : ta.has-hover ? Theme.accent.brighter(0.1) : Theme.accent)
+        : root.filled ? (ta.pressed ? root.fill.darker(0.15) : ta.has-hover ? root.fill.brighter(0.08) : root.fill)
         : (ta.pressed ? Theme.line : ta.has-hover ? Theme.hover : transparent);
+    animate background { duration: Theme.quick; }
     opacity: root.enabled ? 1 : 0.6;
     accessible-role: button;
     accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
 
     HorizontalLayout {
         alignment: center;
@@ -46,7 +52,7 @@ export component PvButton inherits Rectangle {
             text: root.text;
             color: root.ink;
             font-size: 13px;
-            font-weight: root.primary ? 600 : 500;
+            font-weight: root.filled ? 600 : 500;
             vertical-alignment: center;
         }
     }
@@ -68,35 +74,50 @@ export component PvButton inherits Rectangle {
     }
 }
 
-/// A square button that shows only an icon.
+/// A square button that shows only an icon. Its `label` appears when the mouse rests on it.
 export component PvIconButton inherits Rectangle {
     in property <string> icon;
     in property <string> label;
-    in property <length> size: 40px;
+    in property <length> size: Theme.control;
     in property <length> icon-size: 18px;
     in property <bool> active: false;
     in property <bool> solid: false;
     in property <bool> enabled: true;
-    in property <color> tint: Theme.text;
+    in property <color> tint: Theme.muted;
     callback clicked;
+    private property <bool> tipped: false;
 
     width: root.size;
     height: root.size;
     border-radius: Theme.radius;
-    border-width: fs.has-focus ? 1px : 0px;
+    border-width: fs.has-focus ? 2px : 0px;
     border-color: Theme.accent;
     background: root.active ? Theme.accent-soft : ta.pressed ? Theme.line : ta.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.quick; }
     opacity: root.enabled ? 1 : 0.45;
     accessible-role: button;
     accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
 
     Icon {
         name: root.icon;
         size: root.icon-size;
         solid: root.solid;
-        color: root.active ? Theme.accent-text : root.tint;
+        color: root.active ? Theme.accent-text : root.tint == Theme.muted && ta.has-hover ? Theme.text : root.tint;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
+    }
+    Timer {
+        interval: 500ms;
+        running: ta.has-hover && !root.tipped && root.label != "";
+        triggered => {
+            root.tipped = true;
+            Tip.x = root.absolute-position.x + root.width / 2;
+            Tip.y = root.absolute-position.y + root.height;
+            Tip.clear = root.height;
+            Tip.text = root.label;
+        }
     }
     fs := FocusScope {
         enabled: root.enabled;
@@ -111,6 +132,17 @@ export component PvIconButton inherits Rectangle {
     ta := TouchArea {
         enabled: root.enabled;
         mouse-cursor: MouseCursor.pointer;
-        clicked => { root.clicked(); }
+        clicked => {
+            // No hint for something that was just used; it can come back when the mouse does.
+            root.tipped = true;
+            Tip.text = "";
+            root.clicked();
+        }
+        changed has-hover => {
+            if !self.has-hover {
+                root.tipped = false;
+                Tip.text = "";
+            }
+        }
     }
 }

@@ -10,7 +10,7 @@ use slint::winit_030::{EventResult, WinitWindowAccessor as _, winit};
 use slint::{CloseRequestResponse, ComponentHandle as _, Timer, TimerMode};
 use vault_ui::{AppTray, AppWindow, TrayState};
 
-use crate::app::{App, Config, install};
+use crate::app::{App, Closing, Config, install};
 use crate::instance::{self, Claim};
 use crate::settings::{Paths, Settings};
 use crate::window::PlaceAtStart;
@@ -100,6 +100,14 @@ pub fn run() -> Result<(), String> {
                     .with_winit_window(slint::winit_030::winit::window::Window::is_minimized)
                     .flatten()
                     .unwrap_or(false);
+                // A minimised window's size (that of its icon) is nothing to remember.
+                if !minimized
+                    && let W::Resized(size) = event
+                    && let Some(app) = minimized_app.upgrade()
+                    && let Ok(mut app) = app.try_borrow_mut()
+                {
+                    app.on_resized(size.width, size.height);
+                }
                 if minimized
                     && !was_minimized.get()
                     && let Some(app) = minimized_app.upgrade()
@@ -117,7 +125,7 @@ pub fn run() -> Result<(), String> {
         EventResult::Propagate
     });
 
-    // Closing the window: hide to the tray, or quit.
+    // Closing the window: hide to the tray, or quit, or stay to ask about something that would be lost.
     let close_app = Rc::downgrade(&app);
     ui.window().on_close_requested(move || {
         let Some(app) = close_app.upgrade() else {
@@ -126,11 +134,13 @@ pub fn run() -> Result<(), String> {
         let Ok(mut app) = app.try_borrow_mut() else {
             return CloseRequestResponse::KeepWindowShown;
         };
-        if app.on_close_requested() {
-            let _ = slint::quit_event_loop();
-            CloseRequestResponse::HideWindow
-        } else {
-            CloseRequestResponse::HideWindow
+        match app.on_close_requested() {
+            Closing::Quit => {
+                let _ = slint::quit_event_loop();
+                CloseRequestResponse::HideWindow
+            }
+            Closing::Hide => CloseRequestResponse::HideWindow,
+            Closing::Stay => CloseRequestResponse::KeepWindowShown,
         }
     });
 
@@ -277,7 +287,7 @@ fn wire_tray(app: &Rc<RefCell<App>>, ui: &AppWindow, tray: &Rc<AppTray>) {
     });
     state.on_generate({
         let app = Rc::downgrade(app);
-        let show = show_window;
+        let show = show_window.clone();
         move || {
             show();
             if let Some(app) = app.upgrade()
@@ -290,12 +300,16 @@ fn wire_tray(app: &Rc<RefCell<App>>, ui: &AppWindow, tray: &Rc<AppTray>) {
     state.on_quit({
         let app = Rc::downgrade(app);
         move || {
-            if let Some(app) = app.upgrade()
-                && let Ok(mut app) = app.try_borrow_mut()
-            {
-                app.shutdown();
+            let Some(app) = app.upgrade() else { return };
+            // Decided first, and the app let go of, because showing the window calls back into it.
+            let closing = app.try_borrow_mut().map(|mut app| app.request_quit());
+            match closing {
+                Ok(Closing::Quit | Closing::Hide) => {
+                    let _ = slint::quit_event_loop();
+                }
+                // It is asking something, or busy: the window has to be seen.
+                Ok(Closing::Stay) | Err(_) => show_window(),
             }
-            let _ = slint::quit_event_loop();
         }
     });
 
@@ -329,6 +343,9 @@ fn wire_tray(app: &Rc<RefCell<App>>, ui: &AppWindow, tray: &Rc<AppTray>) {
             if let Some(ui) = ui.upgrade() {
                 ui.window().set_minimized(true);
             }
+        }));
+        a.hooks.quit = Some(Box::new(|| {
+            let _ = slint::quit_event_loop();
         }));
     }
 }

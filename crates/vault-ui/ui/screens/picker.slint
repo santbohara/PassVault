@@ -1,122 +1,153 @@
-import { ListView, ScrollView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icon } from "../icons.slint";
 import { PvButton, PvIconButton } from "../components/button.slint";
 import { PvField } from "../components/field.slint";
-import { HRule } from "../components/controls.slint";
-import { PvModal } from "../components/overlay.slint";
+import { PvScroll, PvScrollBar } from "../components/scroll.slint";
+import { HRule, FieldLabel, Hint } from "../components/controls.slint";
+import { PvModal, PvFooter } from "../components/overlay.slint";
 import { Picker, Confirm, Notice, GroupPicker } from "../state.slint";
 
 /// The built-in file picker: browse folders, choose a file, or name a new one.
 export component PickerDialog inherits PvModal {
+    private property <bool> saving: Picker.mode == 1;
     heading: Picker.heading;
-    card-width: 680px;
-    card-height: 560px;
+    card-width: 640px;
+    card-height: 540px;
     dismissed => { Picker.cancel(); }
+    extra-key(event) => {
+        if event.text == Key.Return && Picker.file-name != "" { Picker.confirm(); return accept; }
+        if event.text == Key.Backspace { Picker.go-up(); return accept; }
+        return reject;
+    }
 
     // Where we are
     Rectangle {
-        height: 52px;
-        background: Theme.raised;
+        height: 44px;
+        vertical-stretch: 0;
         HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 6px;
-            VerticalLayout { alignment: center; PvIconButton { icon: "arrow-up"; label: "Up one folder"; size: 34px; icon-size: 16px; clicked => { Picker.go-up(); } } }
-            VerticalLayout { alignment: center; PvIconButton { icon: "folder"; label: "Home folder"; size: 34px; icon-size: 16px; clicked => { Picker.go-home(); } } }
-            Text { text: Picker.folder; font-size: 12px; font-family: Theme.font-mono; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            padding-left: 16px;
+            padding-right: 24px;
+            spacing: 2px;
+            VerticalLayout { alignment: center; PvIconButton { icon: "arrow-up"; label: "Up one folder"; size: 32px; icon-size: 16px; clicked => { Picker.go-up(); } } }
+            VerticalLayout { alignment: center; PvIconButton { icon: "home"; label: "Home folder"; size: 32px; icon-size: 16px; clicked => { Picker.go-home(); } } }
+            Rectangle { width: 6px; }
+            Text { text: Picker.folder; font-size: 12px; font-family: Theme.font-mono; color: Theme.muted; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
         }
         HRule { y: parent.height - 1px; }
     }
-    ListView {
+    Rectangle {
         vertical-stretch: 1;
-        for item in Picker.items: Rectangle {
-            height: 40px;
-            background: ta.has-hover ? Theme.hover : item.name == Picker.file-name && item.kind == 1 ? Theme.accent-soft : transparent;
-            HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                spacing: 12px;
-                Icon {
-                    name: item.kind == 1 ? "file" : item.kind == 2 ? "arrow-up" : "folder";
-                    size: 16px;
-                    color: item.kind == 1 ? Theme.muted : Theme.accent-text;
-                    y: (parent.height - self.height) / 2;
+        private property <string> folder: Picker.folder;
+        changed folder => { files.content-y = 0px; }
+        files := ListView {
+            width: parent.width;
+            height: parent.height;
+            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            for item in Picker.items: Rectangle {
+                private property <bool> current: item.name == Picker.file-name && item.kind == 1;
+                height: 38px;
+                accessible-role: list-item;
+                accessible-label: item.name;
+                Rectangle {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    height: parent.height - 2px;
+                    border-radius: Theme.radius-small;
+                    background: current ? Theme.accent-soft : ta.has-hover ? Theme.hover : transparent;
                 }
-                Text { text: item.name; font-size: 13px; font-weight: item.kind == 1 ? 500 : 600; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                Text { text: item.detail; font-size: 11px; color: Theme.muted; vertical-alignment: center; }
-            }
-            ta := TouchArea {
-                mouse-cursor: MouseCursor.pointer;
-                clicked => {
-                    if item.kind == 1 { Picker.choose(item.name); } else { Picker.enter(item.name); }
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    spacing: 12px;
+                    Icon {
+                        name: item.kind == 1 ? "file" : item.kind == 2 ? "arrow-up" : "folder";
+                        size: 16px;
+                        color: item.kind == 1 ? Theme.muted : Theme.accent-text;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text { text: item.name; font-size: 13px; font-weight: current ? 600 : 400; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    Text { text: item.detail; font-size: 11px; color: Theme.muted; vertical-alignment: center; }
                 }
-                double-clicked => {
-                    if item.kind == 1 { Picker.choose(item.name); Picker.confirm(); }
+                ta := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        if item.kind == 1 { Picker.choose(item.name); } else { Picker.enter(item.name); }
+                    }
+                    double-clicked => {
+                        if item.kind == 1 { Picker.choose(item.name); Picker.confirm(); }
+                    }
                 }
             }
         }
+        PvScrollBar { page: files.visible-height; content: files.content-height; position <=> files.content-y; }
+        if Picker.items.length == 0: Text { text: "Nothing to show in this folder."; font-size: 13px; color: Theme.muted; }
     }
-    Rectangle {
-        height: root.mode-save ? 132px : 96px;
+    if root.saving: Rectangle {
+        height: 56px;
+        vertical-stretch: 0;
         background: Theme.raised;
         HRule { y: 0; }
-        VerticalLayout {
-            padding: 16px;
-            padding-left: 20px;
-            padding-right: 20px;
-            spacing: 10px;
-            if root.mode-save: HorizontalLayout {
-                spacing: 10px;
-                Text { text: "File name"; font-size: 12px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+        HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 12px;
+            FieldLabel { text: "File name"; vertical-alignment: center; }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
                 PvField {
                     init => { self.focus-field(); }
-                    horizontal-stretch: 1;
-                    height: 36px;
                     text <=> Picker.file-name;
                     placeholder: "personal.pvault";
                     accepted => { Picker.confirm(); }
                 }
             }
-            if Picker.error != "": Text { text: Picker.error; font-size: 12px; color: Theme.danger; wrap: word-wrap; }
-            if Picker.error == "" && Picker.hint != "": Text { text: Picker.hint; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
-            HorizontalLayout {
-                spacing: 10px;
-                Rectangle { horizontal-stretch: 1; }
-                PvButton { text: "Cancel"; clicked => { Picker.cancel(); } }
-                PvButton { text: Picker.confirm-label; kind: "primary"; pad: 20px; enabled: Picker.file-name != ""; clicked => { Picker.confirm(); } }
-            }
         }
     }
-    private property <bool> mode-save: Picker.mode == 1;
+    PvFooter {
+        note: Picker.error != "" ? Picker.error : Picker.hint;
+        note-is-error: Picker.error != "";
+        VerticalLayout { alignment: center; PvButton { text: "Cancel"; clicked => { Picker.cancel(); } } }
+        VerticalLayout { alignment: center; PvButton { text: Picker.confirm-label; kind: "primary"; pad: 20px; enabled: Picker.file-name != ""; clicked => { Picker.confirm(); } } }
+    }
 }
 
-/// A yes/no question.
+/// A yes/no question, or one that asks for a line of text.
 export component ConfirmDialog inherits PvModal {
     heading: Confirm.heading;
-    card-width: 460px;
+    show-close: false;
+    card-width: 440px;
     dismissed => { Confirm.cancelled(); }
+    extra-key(event) => {
+        // Enter says yes, unless yes destroys something: that takes a click, or Tab to the button.
+        if event.text == Key.Return && !Confirm.dangerous { Confirm.accepted(); return accept; }
+        return reject;
+    }
     VerticalLayout {
         padding: 24px;
+        padding-top: 2px;
         spacing: 20px;
-        if Confirm.body != "": Text { text: Confirm.body; font-size: 13px; color: Theme.text; wrap: word-wrap; }
+        if Confirm.body != "": Text { text: Confirm.body; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
         if Confirm.input-label != "": VerticalLayout {
             spacing: 6px;
-            Text { text: Confirm.input-label; font-size: 12px; font-weight: 600; color: Theme.text; }
+            FieldLabel { text: Confirm.input-label; }
             PvField {
-                init => { self.focus-field(); }
+                init => { self.focus-field(); self.select-field(); }
+                label: Confirm.input-label;
                 text <=> Confirm.input;
                 accepted => { Confirm.accepted(); }
             }
         }
         HorizontalLayout {
-            spacing: 10px;
+            spacing: 8px;
             alignment: end;
             PvButton { text: "Cancel"; clicked => { Confirm.cancelled(); } }
             if Confirm.alternate-label != "": PvButton { text: Confirm.alternate-label; clicked => { Confirm.alternate(); } }
             PvButton {
                 text: Confirm.accept-label;
-                kind: Confirm.dangerous ? "danger" : "primary";
+                kind: Confirm.dangerous ? "danger-solid" : "primary";
                 pad: 18px;
                 clicked => { Confirm.accepted(); }
             }
@@ -127,20 +158,26 @@ export component ConfirmDialog inherits PvModal {
 /// A message to acknowledge, such as the result of an import.
 export component NoticeDialog inherits PvModal {
     heading: Notice.heading;
-    card-width: 560px;
+    show-close: false;
+    card-width: 520px;
     dismissed => { Notice.closed(); }
+    extra-key(event) => {
+        if event.text == Key.Return { Notice.closed(); return accept; }
+        return reject;
+    }
     VerticalLayout {
         padding: 24px;
+        padding-top: 2px;
         spacing: 20px;
-        ScrollView {
+        PvScroll {
             height: min(body.preferred-height, 320px);
-            body := Text {
-                text: Notice.body;
-                font-size: 13px;
-                font-family: Notice.is-error ? Theme.font-sans : Theme.font-mono;
-                color: Notice.is-error ? Theme.danger : Theme.text;
-                wrap: word-wrap;
-                width: parent.width;
+            VerticalLayout {
+                body := Text {
+                    text: Notice.body;
+                    font-size: 13px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
             }
         }
         HorizontalLayout {
@@ -153,33 +190,40 @@ export component NoticeDialog inherits PvModal {
 /// "Move to...": a list of groups.
 export component GroupPickerDialog inherits PvModal {
     heading: GroupPicker.heading;
-    card-width: 420px;
-    card-height: 460px;
+    card-width: 400px;
+    card-height: min(460px, 54px + 60px + 8px + GroupPicker.groups.length * 38px);
     dismissed => { GroupPicker.cancelled(); }
-    ListView {
-        vertical-stretch: 1;
-        for choice[i] in GroupPicker.groups: Rectangle {
-            height: 38px;
-            background: ta.has-hover ? Theme.hover : transparent;
-            HorizontalLayout {
-                padding-left: 20px + choice.depth * 18px;
-                padding-right: 20px;
-                spacing: 10px;
-                Icon { name: "folder"; size: 15px; color: Theme.muted; y: (parent.height - self.height) / 2; }
-                Text { text: choice.label; font-size: 13px; color: Theme.text; vertical-alignment: center; overflow: elide; }
-            }
-            ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { GroupPicker.picked(i); } }
-        }
-    }
     Rectangle {
-        height: 60px;
-        background: Theme.raised;
-        HRule { y: 0; }
-        HorizontalLayout {
-            padding-left: 20px;
-            padding-right: 20px;
-            Rectangle { horizontal-stretch: 1; }
-            VerticalLayout { alignment: center; PvButton { text: "Cancel"; clicked => { GroupPicker.cancelled(); } } }
+        vertical-stretch: 1;
+        groups := ListView {
+            width: parent.width;
+            height: parent.height;
+            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            for choice[i] in GroupPicker.groups: Rectangle {
+                height: 38px;
+                accessible-role: list-item;
+                accessible-label: choice.label;
+                Rectangle {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    height: parent.height - 2px;
+                    border-radius: Theme.radius-small;
+                    background: ta.has-hover ? Theme.hover : transparent;
+                }
+                HorizontalLayout {
+                    padding-left: 24px + choice.depth * 18px;
+                    padding-right: 24px;
+                    spacing: 10px;
+                    Icon { name: "folder"; size: 15px; color: Theme.muted; y: (parent.height - self.height) / 2; }
+                    Text { text: choice.label; font-size: 13px; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                }
+                ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { GroupPicker.picked(i); } }
+            }
         }
+        PvScrollBar { page: groups.visible-height; content: groups.content-height; position <=> groups.content-y; }
+    }
+    PvFooter {
+        VerticalLayout { alignment: center; PvButton { text: "Cancel"; clicked => { GroupPicker.cancelled(); } } }
     }
 }

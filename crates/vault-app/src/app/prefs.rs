@@ -4,13 +4,16 @@ use std::mem;
 
 use slint::ComponentHandle as _;
 use slint::{ModelRc, VecModel};
+use vault_core::kdf::KdfParams;
 use vault_core::{Credentials, Session, Settings as VaultSettings};
 use vault_ui::{ChangeMaster, Prefs};
 use zeroize::Zeroizing;
 
-use super::gate::{KeyFile, store_error};
+use super::gate::{KeyFile, PRESET_NAMES, store_error};
 use super::{App, OpenVault, Outcome, State};
-use crate::settings::{AUTO_LOCK_LABELS, BIN_DAYS, BIN_LABELS, CLIPBOARD_LABELS, ThemeMode};
+use crate::settings::{
+    ACCENTS, AUTO_LOCK_LABELS, BIN_DAYS, BIN_LABELS, CLIPBOARD_LABELS, ThemeMode,
+};
 use crate::strength;
 
 fn strings(labels: &[&str]) -> ModelRc<slint::SharedString> {
@@ -36,8 +39,7 @@ impl App {
         self.with_ui(|ui| {
             let p = ui.global::<Prefs>();
             p.set_theme(s.theme.index());
-            p.set_light_style(i32::try_from(s.light_style).unwrap_or(0));
-            p.set_dark_style(i32::try_from(s.dark_style).unwrap_or(0));
+            p.set_palette(s.palette_index());
             p.set_accent(i32::try_from(s.accent).unwrap_or(0));
             p.set_auto_lock_index(i32::try_from(s.auto_lock).unwrap_or(2));
             p.set_clipboard_index(i32::try_from(s.clipboard_clear).unwrap_or(1));
@@ -53,8 +55,10 @@ impl App {
             p.set_bin_days_options(strings(&BIN_LABELS));
             p.set_vault_open(bin_days.is_some());
             if let Some(days) = bin_days {
-                let index = BIN_DAYS.iter().position(|d| *d == days).unwrap_or(1);
-                p.set_bin_days_index(i32::try_from(index).unwrap_or(1));
+                // A vault may carry a number that is not among the choices. None is marked then, and it
+                // stays as it is until the user picks one.
+                let index = BIN_DAYS.iter().position(|d| *d == days);
+                p.set_bin_days_index(index.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
             }
             p.set_portable_note(note.into());
             p.set_settings_path(path.into());
@@ -89,7 +93,7 @@ impl App {
             let p = ui.global::<Prefs>();
             Some((
                 p.get_theme(),
-                (p.get_light_style(), p.get_dark_style(), p.get_accent()),
+                (p.get_palette(), p.get_accent()),
                 p.get_auto_lock_index(),
                 p.get_clipboard_index(),
                 p.get_lock_on_minimize(),
@@ -103,7 +107,7 @@ impl App {
         });
         let Some((
             theme,
-            (light_style, dark_style, accent),
+            (palette, accent),
             auto_lock,
             clipboard,
             lock_min,
@@ -119,9 +123,12 @@ impl App {
         };
         let s = &mut self.settings;
         s.theme = ThemeMode::from_index(theme);
-        s.light_style = usize::try_from(light_style).unwrap_or(0).min(2);
-        s.dark_style = usize::try_from(dark_style).unwrap_or(0).min(3);
-        s.accent = usize::try_from(accent).unwrap_or(0).min(5);
+        // A palette brings its own accent; one chosen for the last palette does not carry over.
+        s.accent = if s.choose_palette(palette) {
+            0
+        } else {
+            usize::try_from(accent).unwrap_or(0).min(ACCENTS - 1)
+        };
         s.auto_lock = usize::try_from(auto_lock).unwrap_or(2);
         s.clipboard_clear = usize::try_from(clipboard).unwrap_or(1);
         s.lock_on_minimize = lock_min;
@@ -135,6 +142,7 @@ impl App {
         self.update_auto_lock_text();
         self.touch_activity();
         self.save_settings();
+        let accent = i32::try_from(self.settings.accent).unwrap_or(0);
         let (mt, ct, sm) = (
             self.settings.minimize_to_tray,
             self.settings.close_to_tray,
@@ -142,6 +150,7 @@ impl App {
         );
         self.with_ui(|ui| {
             let p = ui.global::<Prefs>();
+            p.set_accent(accent);
             p.set_minimize_to_tray(mt);
             p.set_close_to_tray(ct);
             p.set_start_minimized(sm);
@@ -179,6 +188,7 @@ impl App {
 
     pub(crate) fn open_change_master(&mut self) {
         let Some(ov) = self.open_vault() else { return };
+        let current = ov.session.kdf_params();
         self.change_key = ov.keyfile.as_ref().map(|k| KeyFile {
             bytes: k.clone(),
             label: "Current key file".to_owned(),
@@ -188,8 +198,17 @@ impl App {
         } else {
             "None"
         };
+        // Which of the three strengths the vault has now; none is marked if it has another one.
+        let preset = self
+            .kdf
+            .iter()
+            .position(|k| *k == current)
+            .and_then(|i| i32::try_from(i).ok())
+            .unwrap_or(-1);
         self.with_ui(|ui| {
             let c = ui.global::<ChangeMaster>();
+            c.set_preset_options(strings(&PRESET_NAMES));
+            c.set_preset(preset);
             c.set_error("".into());
             c.set_rating(-1);
             c.set_rating_text("".into());
@@ -246,6 +265,18 @@ impl App {
             return error(self, "Type your current master password.");
         }
         error(self, "");
+        // The current password is checked against the file, so the file has to be up to date.
+        if !self.save_vault() {
+            return error(
+                self,
+                "The vault cannot be saved right now. Try again when it can.",
+            );
+        }
+        let preset = self.with_ui_value(|ui| ui.global::<ChangeMaster>().get_preset());
+        let params = usize::try_from(preset)
+            .ok()
+            .and_then(|i| self.kdf.get(i))
+            .copied();
         let State::Open(ov) = mem::replace(&mut self.state, State::Working) else {
             return;
         };
@@ -253,7 +284,7 @@ impl App {
         let new = Zeroizing::new(new.to_owned());
         let new_key = self.change_key.as_ref().map(|k| k.bytes.clone());
         self.run_job("Re-encrypting your vault…", move || {
-            change_master(ov, &current, &new, new_key)
+            change_master(ov, &current, &new, new_key, params)
         });
     }
 
@@ -261,21 +292,25 @@ impl App {
         &mut self,
         ov: Box<OpenVault>,
         keyfile: Option<Zeroizing<Vec<u8>>>,
+        switched: bool,
         result: Result<(), String>,
     ) {
         self.state = State::Open(ov);
         self.touch_activity();
+        if switched {
+            if let Some(ov) = self.open_vault_mut() {
+                ov.keyfile = keyfile;
+                ov.save_failed = result.is_err();
+            }
+            self.close_change_master();
+            self.show_saved(result.is_ok());
+        }
         match result {
             Ok(()) => {
-                if let Some(ov) = self.open_vault_mut() {
-                    ov.keyfile = keyfile;
-                }
-                self.close_change_master();
-                self.with_ui(|ui| {
-                    ui.global::<vault_ui::VaultUi>()
-                        .set_status("Saved locally".into());
-                });
                 self.toast("Master password changed. Older copies and backups of the vault still use the old one.", false);
+            }
+            Err(message) if switched => {
+                self.notice("The new password is not in the file yet", &message, true);
             }
             Err(message) => {
                 self.with_ui(|ui| ui.global::<ChangeMaster>().set_error(message.into()));
@@ -291,7 +326,9 @@ fn change_master(
     current: &str,
     new: &str,
     new_key: Option<Zeroizing<Vec<u8>>>,
+    params: Option<KdfParams>,
 ) -> Outcome {
+    let mut switched = false;
     let result = (|| {
         let bytes = std::fs::read(ov.file.path())
             .map_err(|e| format!("Cannot read the vault file: {e}"))?;
@@ -299,10 +336,11 @@ fn change_master(
         Session::open(&bytes, &old)
             .map_err(|_| "The current master password is not right.".to_owned())?;
         let credentials = Credentials::new(new, new_key.as_ref().map(|k| k.as_slice()));
-        let params = ov.session.kdf_params();
+        let params = params.unwrap_or_else(|| ov.session.kdf_params());
         ov.session
             .change_credentials(&credentials, params)
             .map_err(|e| e.to_string())?;
+        switched = true;
         ov.file.save_session(&mut ov.session).map(|_| ()).map_err(|e| {
             format!(
                 "{} The new password will take effect the next time the vault is saved successfully.",
@@ -313,6 +351,7 @@ fn change_master(
     Outcome::MasterChanged {
         ov,
         keyfile: new_key,
+        switched,
         result,
     }
 }

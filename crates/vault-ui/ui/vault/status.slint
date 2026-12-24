@@ -8,19 +8,44 @@ component Fact inherits Text {
     vertical-alignment: center;
 }
 
+/// The line at the bottom: whether everything is saved, and when the vault locks by itself.
 export component StatusBar inherits Rectangle {
     height: 28px;
-    background: Theme.surface;
+    background: VaultUi.save-failed ? Theme.danger-soft : Theme.surface;
     Rectangle { y: 0; height: 1px; background: Theme.line; }
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
-        spacing: 16px;
-        Fact { text: VaultUi.status; }
-        Fact { text: VaultUi.total == 1 ? "1 entry" : VaultUi.total + " entries"; }
+        spacing: 8px;
+        Icon {
+            name: VaultUi.save-failed ? "alert" : "check";
+            size: 13px;
+            color: VaultUi.save-failed ? Theme.danger : Theme.good;
+            y: (parent.height - self.height) / 2;
+        }
+        Fact {
+            text: VaultUi.status;
+            color: VaultUi.save-failed ? Theme.danger : Theme.muted;
+            font-weight: VaultUi.save-failed ? 600 : 400;
+        }
+        if VaultUi.save-failed: Rectangle {
+            width: again.preferred-width + 16px;
+            background: retry.has-hover ? Theme.danger.with-alpha(0.15) : transparent;
+            accessible-role: button;
+            accessible-label: again.text;
+            accessible-action-default => { VaultUi.save-now(); }
+            again := Text {
+                text: "Try again";
+                font-size: 11px;
+                font-weight: 700;
+                color: Theme.danger;
+                vertical-alignment: center;
+            }
+            retry := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { VaultUi.save-now(); } }
+        }
         Rectangle { horizontal-stretch: 1; }
+        if VaultUi.view == ViewMode.table: Fact { text: "Double-click a cell to copy it"; }
+        if VaultUi.view == ViewMode.table: Fact { text: "·"; }
         Fact { text: VaultUi.auto-lock-text; }
-        if VaultUi.view == ViewMode.table: Fact { text: "Double-click to copy"; }
-        Fact { text: "Offline · nothing leaves this computer"; }
     }
 }

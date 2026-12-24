@@ -1000,8 +1000,13 @@ fn idle_locking_uses_the_wall_clock_and_closes_every_dialog() {
     assert_eq!(e.screen(), Screen::Unlock);
     assert!(
         e.ui.global::<Gate>()
-            .get_error()
+            .get_notice()
             .contains("without activity")
+    );
+    assert_eq!(
+        e.ui.global::<Gate>().get_error(),
+        "",
+        "locking is not an error"
     );
     assert!(!e.ui.global::<Editor>().get_open());
     assert_eq!(e.ui.global::<Editor>().get_password(), "");
@@ -1061,16 +1066,23 @@ fn settings_are_applied_and_remembered() {
         assert!(p.get_open() && p.get_vault_open());
         assert_eq!(p.get_auto_lock_options().row_count(), 6);
         p.set_theme(2);
-        p.set_light_style(1);
-        p.set_dark_style(3);
-        p.set_accent(4);
+        p.set_palette(5);
         p.set_clipboard_index(3);
         p.set_tray_icon(false);
         p.set_close_to_tray(true); // makes no sense without a tray icon
         p.invoke_changed();
         assert_eq!(e.ui.global::<vault_ui::Theme>().get_mode(), 2);
-        assert_eq!(e.ui.global::<vault_ui::Theme>().get_dark_style(), 3);
+        assert_eq!(e.ui.global::<vault_ui::Theme>().get_palette(), 5);
+        p.set_accent(4);
+        p.invoke_changed();
         assert_eq!(e.ui.global::<vault_ui::Theme>().get_accent_index(), 4);
+        // Another palette brings its own accent along.
+        p.set_palette(8);
+        p.invoke_changed();
+        assert_eq!(p.get_accent(), 0);
+        assert_eq!(e.ui.global::<vault_ui::Theme>().get_accent_index(), 0);
+        p.set_accent(2);
+        p.invoke_changed();
         assert!(
             !p.get_close_to_tray(),
             "tray options are switched off with the tray icon"
@@ -1084,13 +1096,9 @@ fn settings_are_applied_and_remembered() {
         assert_eq!(e.ui.global::<vault_ui::Theme>().get_mode(), 2);
         let t = e.ui.global::<vault_ui::Theme>();
         assert_eq!(
-            (
-                t.get_light_style(),
-                t.get_dark_style(),
-                t.get_accent_index()
-            ),
-            (1, 3, 4),
-            "styles and accent are remembered"
+            (t.get_palette(), t.get_accent_index()),
+            (8, 2),
+            "the palette and the accent are remembered"
         );
         assert_eq!(e.vault().get_view(), vault_ui::ViewMode::Table);
         assert_eq!(e.app.borrow().settings.clipboard_clear_seconds(), Some(60));
@@ -2065,4 +2073,534 @@ fn escape_clears_the_search_box_before_it_locks() {
     assert!(asked.borrow().is_empty());
     e.escape();
     assert_eq!(e.screen(), Screen::Unlock);
+}
+
+// ---- nothing is lost by accident -----------------------------------------------------------------------------------
+
+/// Makes the vault's file differ from what the program last wrote, as another program would.
+fn meddle(path: &Path) -> Vec<u8> {
+    let mut bytes = std::fs::read(path).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    std::fs::write(path, &bytes).unwrap();
+    bytes
+}
+
+#[test]
+fn the_interface_has_the_palettes_the_settings_know() {
+    let e = env("palettes");
+    let keys: Vec<String> =
+        e.ui.global::<vault_ui::Palettes>()
+            .get_keys()
+            .iter()
+            .map(|k| k.to_string())
+            .collect();
+    assert_eq!(keys, crate::settings::PALETTES);
+}
+
+#[test]
+fn closing_the_editor_asks_only_when_something_was_typed() {
+    let e = env("discard");
+    e.create_vault();
+    e.add("Mail", "alex", "hunter2-hunter2");
+    let ed = e.ui.global::<Editor>();
+    let c = e.ui.global::<Confirm>();
+    // Opened and closed again: nothing to ask.
+    e.vault().invoke_edit_entry(e.id_of("Mail"));
+    ed.invoke_cancel();
+    assert!(!ed.get_open() && !c.get_open());
+    // Something typed: the first answer goes back to it, the second throws it away.
+    e.vault().invoke_edit_entry(e.id_of("Mail"));
+    ed.set_notes("a long recovery code".into());
+    ed.invoke_cancel();
+    assert!(ed.get_open() && c.get_open() && c.get_dangerous());
+    c.invoke_cancelled();
+    assert!(ed.get_open() && !c.get_open());
+    assert_eq!(ed.get_notes(), "a long recovery code");
+    ed.invoke_cancel();
+    c.invoke_accepted();
+    assert!(!ed.get_open());
+    // A custom field counts too, and typing something and taking it back does not.
+    e.vault().invoke_new_entry();
+    ed.invoke_add_custom();
+    ed.invoke_cancel();
+    assert!(c.get_open());
+    c.invoke_cancelled();
+    ed.invoke_remove_custom(0);
+    ed.set_title("x".into());
+    ed.set_title("".into());
+    ed.invoke_cancel();
+    assert!(!ed.get_open() && !c.get_open());
+}
+
+#[test]
+fn a_custom_field_without_a_name_is_not_dropped_silently() {
+    let e = env("unnamed");
+    e.create_vault();
+    e.vault().invoke_new_entry();
+    let ed = e.ui.global::<Editor>();
+    ed.set_title("Bank".into());
+    ed.invoke_add_custom();
+    ed.invoke_custom_edited(0, "".into(), "4821".into());
+    ed.invoke_save();
+    assert!(
+        ed.get_open() && ed.get_error().contains("name"),
+        "{}",
+        ed.get_error()
+    );
+    ed.invoke_custom_edited(0, "PIN".into(), "4821".into());
+    // An empty row is only an empty row.
+    ed.invoke_add_custom();
+    ed.invoke_save();
+    assert!(!ed.get_open(), "{}", ed.get_error());
+    e.click("Bank", false, false);
+    assert_eq!(e.vault().get_detail().custom.row_count(), 1);
+}
+
+#[test]
+fn closing_the_window_asks_when_an_entry_is_being_edited() {
+    use super::Closing;
+    let e = env("close-editing");
+    e.create_vault();
+    e.app.borrow_mut().settings.tray_icon = false;
+    let quits = Rc::new(Cell::new(0));
+    let q = Rc::clone(&quits);
+    e.app.borrow_mut().hooks.quit = Some(Box::new(move || q.set(q.get() + 1)));
+    e.vault().invoke_new_entry();
+    let ed = e.ui.global::<Editor>();
+    ed.set_title("half typed".into());
+    let closing = e.app.borrow_mut().on_close_requested();
+    assert_eq!(closing, Closing::Stay);
+    let c = e.ui.global::<Confirm>();
+    assert!(c.get_open());
+    c.invoke_cancelled();
+    assert!(ed.get_open(), "the editor is still there");
+    assert_eq!(quits.get(), 0);
+    let closing = e.app.borrow_mut().on_close_requested();
+    assert_eq!(closing, Closing::Stay);
+    c.invoke_accepted();
+    assert_eq!(quits.get(), 1);
+    assert!(!e.app.borrow().is_open(), "the vault is closed first");
+}
+
+#[test]
+fn closing_the_window_quits_or_hides() {
+    use super::Closing;
+    let e = env("close");
+    e.create_vault();
+    e.add("Mail", "alex", "hunter2-hunter2");
+    let asked = e.watch_window();
+    e.app.borrow_mut().settings.close_to_tray = true;
+    let closing = e.app.borrow_mut().on_close_requested();
+    assert_eq!(closing, Closing::Hide);
+    assert_eq!(*asked.borrow(), ["hide"]);
+    assert_eq!(e.screen(), Screen::Unlock, "hiding counts as minimising");
+    e.app.borrow_mut().settings.close_to_tray = false;
+    let closing = e.app.borrow_mut().on_close_requested();
+    assert_eq!(closing, Closing::Quit);
+}
+
+#[test]
+fn quitting_with_changes_that_cannot_be_saved_asks_first() {
+    use super::Closing;
+    let e = env("close-unsaved");
+    e.create_vault();
+    let before = meddle(&e.vault_path());
+    e.add("two", "u", "pw-2");
+    let c = e.ui.global::<Confirm>();
+    c.invoke_cancelled();
+    let closing = e.app.borrow_mut().request_quit();
+    assert_eq!(closing, Closing::Stay);
+    assert!(c.get_open() && c.get_heading().contains("another program"));
+    assert_eq!(std::fs::read(e.vault_path()).unwrap(), before);
+}
+
+#[test]
+fn an_idle_lock_that_cannot_save_keeps_a_copy_and_says_where() {
+    let e = env("rescue");
+    e.create_vault();
+    e.add("one", "u", "pw-1");
+    let before = meddle(&e.vault_path());
+    e.add("two", "u", "pw-2");
+    e.ui.global::<Confirm>().invoke_cancelled(); // and the user walks away
+    e.vault().invoke_new_entry();
+    e.ui.global::<Editor>().set_title("three".into());
+    e.tick(1, 400);
+    assert_eq!(e.screen(), Screen::Unlock);
+    let notice = e.ui.global::<Gate>().get_notice();
+    for part in ["without activity", "was not saved", "(recovered).pvault"] {
+        assert!(notice.contains(part), "{part:?} is not in {notice:?}");
+    }
+    assert_eq!(
+        std::fs::read(e.vault_path()).unwrap(),
+        before,
+        "the other program's file is left alone"
+    );
+    let copy = read_vault(&e.dir.join("Personal (recovered).pvault"), PASSPHRASE);
+    assert_eq!(
+        copy.vault().entries().len(),
+        2,
+        "both entries are in the copy"
+    );
+}
+
+#[test]
+fn discarding_on_purpose_leaves_no_copy_behind() {
+    let e = env("no-rescue");
+    e.create_vault();
+    let _ = meddle(&e.vault_path());
+    e.add("two", "u", "pw-2");
+    e.ui.global::<Confirm>().invoke_alternate();
+    assert_eq!(e.screen(), Screen::Unlock);
+    assert!(!e.dir.join("Personal (recovered).pvault").exists());
+}
+
+#[test]
+fn a_failed_save_can_be_tried_again() {
+    let e = env("save-now");
+    e.create_vault();
+    let _ = meddle(&e.vault_path());
+    e.add("one", "u", "pw-1");
+    assert!(e.vault().get_save_failed());
+    e.ui.global::<Confirm>().invoke_cancelled();
+    e.vault().invoke_save_now();
+    let c = e.ui.global::<Confirm>();
+    assert!(c.get_open(), "it asks again");
+    c.invoke_accepted();
+    assert!(!e.vault().get_save_failed());
+    assert_eq!(e.vault().get_status(), "Saved locally");
+}
+
+// ---- groups ----------------------------------------------------------------------------------------------------------
+
+#[test]
+fn groups_can_be_renamed_nested_and_deleted() {
+    let e = env("group-actions");
+    e.create_vault();
+    let c = e.ui.global::<Confirm>();
+    let id = |name: &str| {
+        e.vault()
+            .get_nav()
+            .iter()
+            .find(|n| n.label == name)
+            .map(|n| n.id)
+    };
+    e.vault().invoke_add_group();
+    c.set_input("Work".into());
+    c.invoke_accepted();
+    // A new entry goes into the group that is showing.
+    e.add("Console", "root", "pw-1");
+    e.vault().invoke_add_group_in(id("Work").unwrap());
+    assert!(c.get_body().contains("Work"));
+    c.set_input("Cloud".into());
+    c.invoke_accepted();
+    e.vault().invoke_rename_group(id("Work").unwrap());
+    assert_eq!(c.get_input(), "Work", "the old name is there to edit");
+    c.set_input("Office".into());
+    c.invoke_accepted();
+    assert!(id("Work").is_none() && id("Office").is_some() && id("Cloud").is_some());
+    // Deleting asks, takes the groups inside along, and shows something that still exists.
+    e.vault().invoke_nav_picked(id("Cloud").unwrap());
+    e.vault().invoke_delete_group(id("Office").unwrap());
+    assert!(c.get_open() && c.get_dangerous() && c.get_body().contains("1 entry"));
+    assert_eq!(c.get_input_label(), "", "a question, not a text box");
+    c.invoke_accepted();
+    assert!(id("Office").is_none() && id("Cloud").is_none());
+    assert_eq!(e.vault().get_nav_id(), "all");
+    assert_eq!(e.rows().len(), 0);
+    e.vault().invoke_nav_picked("bin".into());
+    assert_eq!(e.titles(), ["Console"]);
+    e.click("Console", false, false);
+    e.vault().invoke_restore_entries();
+    assert!(id("Office").is_some(), "its group came back with it");
+}
+
+// ---- finding and selecting -------------------------------------------------------------------------------------------
+
+#[test]
+fn a_search_in_one_group_can_be_widened() {
+    let e = env("widen");
+    e.create_vault();
+    e.add("Mail", "alex", "hunter2-hunter2");
+    assert_eq!(e.vault().get_search_hint(), "Search all entries");
+    e.vault().invoke_nav_picked("fav".into());
+    assert_eq!(e.vault().get_search_hint(), "Search in Favourites");
+    assert!(!e.vault().get_can_widen());
+    e.vault().set_query("mail".into());
+    e.vault().invoke_query_edited("mail".into());
+    assert_eq!(e.rows().len(), 0);
+    assert!(e.vault().get_can_widen());
+    e.vault().invoke_search_everywhere();
+    assert_eq!(e.titles(), ["Mail"]);
+    assert_eq!(e.vault().get_query(), "mail", "the words are kept");
+    // Enter goes to the first result.
+    e.vault().invoke_search_accepted();
+    assert_eq!(e.selected_titles(), ["Mail"]);
+    assert_eq!(e.vault().get_cursor(), 0);
+}
+
+#[test]
+fn everything_can_be_selected_and_the_ends_reached() {
+    let e = env("select-all");
+    e.create_vault();
+    for title in ["Alpha", "Bravo", "Charlie"] {
+        e.add(title, "u", "pw-123456");
+    }
+    e.vault().invoke_select_all();
+    assert_eq!(e.vault().get_selected_count(), 3);
+    assert!(!e.vault().get_has_detail());
+    e.vault().invoke_jump(true);
+    assert_eq!(e.selected_titles(), ["Charlie"]);
+    assert_eq!(e.vault().get_cursor(), 2);
+    e.vault().invoke_jump(false);
+    assert_eq!(e.selected_titles(), ["Alpha"]);
+    e.vault().invoke_clear_selection();
+    assert_eq!(e.vault().get_cursor(), -1);
+    // A shortcut with nothing selected says so instead of doing nothing.
+    e.vault().invoke_copy("".into(), "password".into());
+    assert!(e.ui.global::<Shell>().get_toast().contains("Select"));
+}
+
+#[test]
+fn a_duplicate_gets_its_strength_too() {
+    let e = env("dup-strength");
+    e.create_vault();
+    e.add("Mail", "alex", "hunter2-hunter2-lantern");
+    let settle = || {
+        for _ in 0..50 {
+            e.app.borrow_mut().strength_step(Duration::from_millis(50));
+        }
+    };
+    settle();
+    e.vault().invoke_duplicate_entry(e.id_of("Mail"));
+    settle();
+    let strengths: Vec<i32> = e.rows().iter().map(|r| r.strength).collect();
+    assert_eq!(strengths.len(), 2);
+    assert!(strengths.iter().all(|s| *s >= 0), "{strengths:?}");
+}
+
+// ---- the unlock and create screens -----------------------------------------------------------------------------------
+
+#[test]
+fn a_vault_can_be_taken_off_the_recent_list() {
+    let e = env("forget");
+    e.create_vault();
+    e.lock();
+    let g = e.ui.global::<Gate>();
+    let recent = g.get_recents().row_data(0).unwrap();
+    assert_eq!(recent.name, "Personal");
+    g.invoke_forget_recent(recent.path);
+    assert_eq!(e.screen(), Screen::Welcome);
+    assert!(e.vault_path().is_file(), "only the list forgets it");
+}
+
+#[test]
+fn the_file_is_named_after_the_vault_until_a_place_is_chosen() {
+    let e = env("file-name");
+    e.ui.global::<Gate>().invoke_create_new();
+    let c = e.ui.global::<Create>();
+    let named = |name: &str| {
+        c.set_name(name.into());
+        c.invoke_name_edited(name.into());
+        c.get_location().to_string()
+    };
+    assert!(named("Work").ends_with("Work.pvault"));
+    assert!(named("Home/Office").ends_with("Home-Office.pvault"));
+    assert!(
+        named("").ends_with("Home-Office.pvault"),
+        "nothing to go by"
+    );
+    c.invoke_browse_location();
+    let p = e.ui.global::<Picker>();
+    assert!(!p.get_hint().contains("key file"), "{}", p.get_hint());
+    p.set_file_name("mine".into());
+    p.invoke_confirm();
+    assert!(named("Another name").ends_with("mine.pvault"));
+}
+
+#[test]
+fn the_window_comes_back_at_the_size_it_had() {
+    let dir = scratch("window-remembered");
+    let size = |e: &Env| {
+        let _ = window_size(e);
+        let s = e.ui.window().size();
+        (s.width, s.height)
+    };
+    {
+        let e = env_in(dir.clone(), Rc::new(Cell::new(START)));
+        e.create_vault();
+        let _ = window_size(&e); // the resize that comes with the screen is over
+        e.ui.window().set_size(slint::PhysicalSize::new(1300, 850));
+        e.app.borrow_mut().on_resized(1300, 850);
+        e.lock();
+    }
+    let check = std::thread::spawn(move || {
+        let e = env_in(dir, Rc::new(Cell::new(START)));
+        let small = size(&e);
+        assert!(small.0 < 1300);
+        e.unlock(PASSPHRASE);
+        assert_eq!(size(&e), (1300, 850));
+    });
+    check.join().unwrap();
+}
+
+// ---- odds and ends ---------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_retention_that_is_not_on_the_list_is_left_alone() {
+    let e = env("retention-odd");
+    e.create_vault();
+    e.app
+        .borrow_mut()
+        .change(|v, now| {
+            let settings = *v.settings();
+            v.set_settings(
+                vault_core::Settings {
+                    recycle_bin_retention_days: 45,
+                    ..settings
+                },
+                now,
+            )
+        })
+        .unwrap();
+    e.vault().invoke_open_settings();
+    let p = e.ui.global::<Prefs>();
+    assert_eq!(p.get_bin_days_index(), -1, "none of the choices is marked");
+    p.set_theme(2);
+    p.invoke_changed();
+    let days = |e: &Env| {
+        let app = e.app.borrow();
+        app.open_vault()
+            .unwrap()
+            .session
+            .vault()
+            .settings()
+            .recycle_bin_retention_days
+    };
+    assert_eq!(days(&e), 45);
+    p.set_bin_days_index(2);
+    p.invoke_changed();
+    assert_eq!(days(&e), 90);
+}
+
+#[test]
+fn a_question_after_a_text_box_has_no_text_box() {
+    let e = env("confirm-leak");
+    e.create_vault();
+    e.vault().invoke_add_group();
+    let c = e.ui.global::<Confirm>();
+    c.set_input("half a name".into());
+    e.app.borrow_mut().lock(None); // while the box is open
+    assert_eq!(c.get_input(), "");
+    e.unlock(PASSPHRASE);
+    e.add("Mail", "alex", "hunter2-hunter2");
+    e.click("Mail", false, false);
+    e.vault().invoke_delete_entries();
+    e.vault().invoke_empty_bin();
+    assert!(c.get_open());
+    assert_eq!((c.get_input_label(), c.get_input()), ("".into(), "".into()));
+}
+
+#[test]
+fn a_clock_that_was_set_back_does_not_keep_the_vault_open() {
+    let e = env("clock-back");
+    e.create_vault();
+    e.app.borrow().touch_activity();
+    e.tick(1, -7200);
+    assert_eq!(e.screen(), Screen::Vault);
+    e.tick(1, 301);
+    assert_eq!(e.screen(), Screen::Unlock, "five minutes are five minutes");
+}
+
+#[test]
+fn a_second_enter_does_not_unlock_twice() {
+    let e = env("double-enter");
+    e.create_vault();
+    e.lock();
+    e.app.borrow_mut().jobs = super::jobs::Jobs::new(false); // real threads, as in the program
+    e.unlock(PASSPHRASE);
+    assert!(e.app.borrow().jobs.is_waiting());
+    e.unlock("typed by accident");
+    let give_up = Instant::now() + Duration::from_secs(20);
+    while e.app.borrow().jobs.is_waiting() && Instant::now() < give_up {
+        std::thread::sleep(Duration::from_millis(5));
+        e.app.borrow_mut().poll_jobs();
+    }
+    assert_eq!(e.screen(), Screen::Vault);
+    assert_eq!(e.ui.global::<Gate>().get_error(), "");
+}
+
+#[test]
+fn the_encryption_strength_can_be_changed_with_the_master_password() {
+    let e = env("kdf");
+    let stronger =
+        KdfParams::new(KdfParams::MIN_MEM_KIB, KdfParams::MIN_ITERATIONS + 1, 1).unwrap();
+    e.create_vault();
+    e.app.borrow_mut().kdf[1] = stronger;
+    e.vault().invoke_open_settings();
+    e.ui.global::<Prefs>().invoke_change_master();
+    let m = e.ui.global::<ChangeMaster>();
+    assert_eq!(m.get_preset_options().row_count(), 3);
+    assert_eq!(m.get_preset(), 0, "the strength it has now is marked");
+    m.set_preset(1);
+    // The same password again is fine: only the strength changes.
+    m.invoke_submit(PASSPHRASE.into(), PASSPHRASE.into(), PASSPHRASE.into());
+    assert!(!m.get_open(), "{}", m.get_error());
+    e.lock();
+    assert_eq!(
+        read_vault(&e.vault_path(), PASSPHRASE).kdf_params(),
+        stronger
+    );
+}
+
+#[test]
+fn an_opened_dialog_puts_the_keyboard_in_its_first_box() {
+    use slint::platform::WindowEvent;
+    let e = env("dialog-focus");
+    e.create_vault();
+    let typed = |text: &str| {
+        for c in text.chars() {
+            let text: slint::SharedString = c.into();
+            let window = e.ui.window();
+            window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            window.dispatch_event(WindowEvent::KeyReleased { text });
+        }
+    };
+    e.vault().invoke_new_entry();
+    typed("Mail");
+    let ed = e.ui.global::<Editor>();
+    assert_eq!(ed.get_title(), "Mail");
+    // Ctrl+Enter saves, also from inside a box.
+    let ctrl: slint::SharedString = slint::platform::Key::Control.into();
+    let window = e.ui.window();
+    window.dispatch_event(WindowEvent::KeyPressed { text: ctrl.clone() });
+    typed("\n");
+    window.dispatch_event(WindowEvent::KeyReleased { text: ctrl });
+    assert!(!ed.get_open());
+    assert_eq!(e.titles(), ["Mail"]);
+    // A text box in a question, too.
+    e.vault().invoke_add_group();
+    typed("Work");
+    let c = e.ui.global::<Confirm>();
+    assert_eq!(c.get_input(), "Work");
+    c.invoke_accepted();
+    e.vault().invoke_new_entry();
+    e.escape();
+    assert!(!ed.get_open());
+}
+
+#[test]
+fn escape_leaves_the_window_the_size_it_was() {
+    let e = env("esc-size");
+    e.create_vault();
+    let before = window_size(&e);
+    let _asked = e.watch_window();
+    e.escape();
+    assert_eq!(e.screen(), Screen::Unlock);
+    assert_eq!(window_size(&e), before, "resized on its way out");
+    e.unlock(PASSPHRASE);
+    assert_eq!(window_size(&e), before);
+    // Locking without minimising still makes it small.
+    e.lock();
+    assert_ne!(window_size(&e), before);
 }

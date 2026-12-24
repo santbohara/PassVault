@@ -40,6 +40,8 @@ pub(crate) enum Outcome {
         ov: Box<OpenVault>,
         /// The new key file, to keep for later checks.
         keyfile: Option<Zeroizing<Vec<u8>>>,
+        /// Whether the vault now has the new password and key file, even if saving it failed.
+        switched: bool,
         /// Success, or a message for the user.
         result: Result<(), String>,
     },
@@ -58,6 +60,8 @@ pub(crate) struct Jobs {
     tx: Sender<Outcome>,
     rx: Receiver<Outcome>,
     pending: usize,
+    /// Whether the user is waiting for a job (the curtain is up). Measuring the computer's speed is not one.
+    waiting: bool,
 }
 
 impl Jobs {
@@ -68,12 +72,14 @@ impl Jobs {
             tx,
             rx,
             pending: 0,
+            waiting: false,
         }
     }
 
-    /// Whether a background task is still running.
-    pub(crate) fn is_busy(&self) -> bool {
-        self.pending > 0
+    /// Whether the user is waiting for a task to finish. The curtain stops the mouse, not the keyboard: a
+    /// second Enter on the unlock screen must not start a second unlock.
+    pub(crate) fn is_waiting(&self) -> bool {
+        self.waiting
     }
 }
 
@@ -86,7 +92,10 @@ impl App {
             self.finish(outcome);
             return;
         }
-        self.set_busy(busy);
+        if !busy.is_empty() {
+            self.jobs.waiting = true;
+            self.set_busy(busy);
+        }
         self.jobs.pending += 1;
         let tx = self.jobs.tx.clone();
         let spawned = std::thread::Builder::new()
@@ -96,6 +105,7 @@ impl App {
             });
         if spawned.is_err() {
             self.jobs.pending -= 1;
+            self.jobs.waiting = false;
             self.set_busy("");
             self.toast("Could not start a background task.", true);
             return;
@@ -115,11 +125,14 @@ impl App {
     pub fn poll_jobs(&mut self) {
         while let Ok(outcome) = self.jobs.rx.try_recv() {
             self.jobs.pending = self.jobs.pending.saturating_sub(1);
+            if !matches!(outcome, Outcome::Benchmark(_)) {
+                self.jobs.waiting = false;
+                self.set_busy("");
+            }
             self.finish(outcome);
         }
         if self.jobs.pending == 0 {
             self.poll_timer.stop();
-            self.set_busy("");
         }
     }
 
@@ -138,8 +151,9 @@ impl App {
             Outcome::MasterChanged {
                 ov,
                 keyfile,
+                switched,
                 result,
-            } => self.finish_master(ov, keyfile, result),
+            } => self.finish_master(ov, keyfile, switched, result),
             Outcome::Benchmark(time) => self.finish_benchmark(time),
         }
     }

@@ -1,78 +1,140 @@
-import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icon } from "../icons.slint";
-import { PvButton } from "../components/button.slint";
-import { VaultUi } from "../state.slint";
+import { PvIconButton } from "../components/button.slint";
+import { PvScroll } from "../components/scroll.slint";
+import { MenuFrame, MenuLine, MenuRule } from "../components/menu.slint";
+import { VaultUi, NavItem } from "../state.slint";
+
+/// One line of the sidebar that can be chosen. A group also has a menu: right-click it, or press the button that
+/// appears while the mouse is on it.
+component NavLine inherits Rectangle {
+    in property <NavItem> item;
+    callback menu(length, length);
+    private property <bool> selected: item.id == VaultUi.nav-id;
+    private property <bool> pointed: ta.has-hover || more.has-hover;
+    height: 32px;
+    border-radius: Theme.radius;
+    background: root.selected ? Theme.accent-soft : root.pointed ? Theme.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: item.label;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { VaultUi.nav-picked(item.id); }
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { VaultUi.nav-picked(item.id); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right && item.kind == 2 {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 10px + item.depth * 16px;
+        padding-right: 10px;
+        spacing: 10px;
+        Icon {
+            name: item.icon;
+            size: 15px;
+            color: root.selected ? Theme.accent-text : Theme.muted;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: item.label;
+            font-size: 13px;
+            font-weight: root.selected ? 600 : 500;
+            color: root.selected ? Theme.accent-text : Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: item.count > 0 && !(root.pointed && item.kind == 2) ? item.count : "";
+            font-size: 11px;
+            color: root.selected ? Theme.accent-text : Theme.muted;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            min-width: 18px;
+        }
+    }
+    Rectangle {
+        visible: item.kind == 2 && root.pointed;
+        x: parent.width - self.width - 4px;
+        width: 26px;
+        height: 26px;
+        border-radius: Theme.radius-small;
+        background: more.has-hover ? Theme.line : transparent;
+        accessible-role: button;
+        accessible-label: "Group menu";
+        Icon { name: "more"; size: 15px; color: Theme.muted; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+        more := TouchArea {
+            enabled: item.kind == 2;
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { root.menu(self.absolute-position.x, self.absolute-position.y + self.height + 2px); }
+        }
+    }
+}
 
 export component Sidebar inherits Rectangle {
     background: Theme.bg;
     width: 236px;
+    private property <string> menu-id;
+    private property <length> menu-x;
+    private property <length> menu-y;
+    changed height => { menu.close(); }
 
-    VerticalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        padding-top: 6px;
-        padding-bottom: 10px;
-        spacing: 2px;
-        ScrollView {
-            VerticalLayout {
-                spacing: 2px;
-                for item in VaultUi.nav: Rectangle {
-                    height: item.kind == 0 ? 36px : 32px;
-                    private property <bool> selected: item.kind != 0 && item.id == VaultUi.nav-id && VaultUi.query == "";
-                    if item.kind == 0: Text {
-                        text: item.label;
-                        x: 10px;
-                        y: 14px;
-                        width: parent.width - 20px;
-                        font-size: 11px;
-                        font-weight: 700;
-                        color: Theme.muted;
-                    }
-                    if item.kind != 0: Rectangle {
-                        border-radius: 8px;
-                        background: selected ? Theme.accent-soft : ta.has-hover ? Theme.hover : transparent;
-                        HorizontalLayout {
-                            padding-left: 10px + item.depth * 18px;
-                            padding-right: 10px;
-                            spacing: 10px;
-                            Icon {
-                                name: item.icon;
-                                size: 15px;
-                                color: selected ? Theme.accent-text : Theme.muted;
-                                y: (parent.height - self.height) / 2;
-                            }
-                            Text {
-                                text: item.label;
-                                font-size: 13px;
-                                font-weight: selected ? 600 : 500;
-                                color: selected ? Theme.accent-text : Theme.text;
-                                vertical-alignment: center;
-                                overflow: elide;
-                                horizontal-stretch: 1;
-                            }
-                            if item.count >= 0: Text {
-                                text: item.count;
-                                font-size: 11px;
-                                color: selected ? Theme.accent-text : Theme.muted;
-                                vertical-alignment: center;
-                            }
-                        }
-                        ta := TouchArea {
-                            mouse-cursor: MouseCursor.pointer;
-                            clicked => { VaultUi.nav-picked(item.id); }
-                        }
+    PvScroll {
+        width: parent.width;
+        height: parent.height;
+        VerticalLayout {
+            padding: 10px;
+            padding-top: 4px;
+            spacing: 1px;
+            alignment: start;
+            for item in VaultUi.nav: Rectangle {
+                height: item.kind == 0 ? 36px : item.kind == 4 ? 44px : 32px;
+                if item.kind == 0: Text {
+                    text: item.label;
+                    x: 10px;
+                    y: 15px;
+                    font-size: 11px;
+                    font-weight: 600;
+                    color: Theme.muted;
+                }
+                if item.id == "groups": PvIconButton {
+                    x: parent.width - self.width - 4px;
+                    y: 9px;
+                    icon: "plus";
+                    label: "New group";
+                    size: 26px;
+                    icon-size: 15px;
+                    clicked => { VaultUi.add-group(); }
+                }
+                if item.kind != 0: NavLine {
+                    // The recycle bin stands a little apart from what is above it.
+                    y: item.kind == 4 ? 12px : 0px;
+                    item: item;
+                    menu(x, y) => {
+                        root.menu-id = item.id;
+                        root.menu-x = x - root.absolute-position.x;
+                        root.menu-y = min(y - root.absolute-position.y, root.height - 130px);
+                        menu.show();
                     }
                 }
             }
         }
-        PvButton {
-            text: "New group";
-            icon: "plus";
-            kind: "ghost";
-            height: 32px;
-            clicked => { VaultUi.add-group(); }
-        }
     }
     Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
+
+    menu := PopupWindow {
+        x: root.menu-x;
+        y: root.menu-y;
+        width: 210px;
+        close-policy: close-on-click-outside;
+        MenuFrame {
+            MenuLine { text: "New group inside…"; icon: "plus"; chosen => { menu.close(); VaultUi.add-group-in(root.menu-id); } }
+            MenuLine { text: "Rename…"; icon: "edit"; chosen => { menu.close(); VaultUi.rename-group(root.menu-id); } }
+            MenuRule { }
+            MenuLine { text: "Delete…"; icon: "trash"; danger: true; chosen => { menu.close(); VaultUi.delete-group(root.menu-id); } }
+        }
+    }
 }

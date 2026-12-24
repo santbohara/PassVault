@@ -7,6 +7,53 @@ tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+Colour palettes, a simpler and calmer interface, and no more ways to lose what you typed.
+
+### Added
+- **Colour palettes.** Settings > Appearance shows fifteen palettes as small preview cards, like a terminal
+  does: PassVault, Soft, Midnight, High contrast, GNOME, Nord, Campbell, Dracula, Gruvbox, Horizon, Linux,
+  Solarized, Tango, VS Code and XTerm. Each has a light and a dark side, so *System* keeps working, and
+  brings its own accent colour, which you can still change. They replace the separate light and dark styles;
+  the style you had is carried over to the nearest palette. Every one is measured for readable contrast.
+- **Groups can be renamed, nested and deleted**: right-click a group in the sidebar, or use its ⋯ button.
+- **The list can be sorted from its own menu** (title, username, dates, expiry), not only in the table.
+- **Actions for several selected entries in the list view** as well: move, delete, restore.
+- **Ctrl+A, Home and End** select everything, the first and the last entry. Enter in the search box goes to
+  the results, and the list scrolls to follow the arrow keys.
+- **Encryption strength can be changed later**, together with the master password.
+- **Vaults can be removed from the recent list** on the unlock screen.
+- **Search everywhere**: a search that finds nothing in one group offers to look in all entries.
+- **Try again** at the bottom of the window when a save failed.
+- Buttons that show only an icon say what they do when the mouse rests on them.
+
+### Changed
+- Every screen was redrawn to be simpler: a shorter unlock screen, a create form that keeps encryption
+  strength and key file under one line until you want them, entry details on one card, softer letter tiles,
+  slimmer scroll bars, and fewer words.
+- Dialogs, messages and the "working" curtain fade in and out instead of blinking.
+- The size of the vault window, and whether it was maximised, are remembered for the next start.
+- The file of a new vault is named after the vault until you choose a place for it.
+
+### Fixed
+- **Closing the window or quitting could throw away work**: an entry being edited, or changes that could not
+  be written to the file. PassVault now asks first, and Cancel or Esc in the editor asks too.
+- **Changes that could not be saved were lost when the vault locked by itself.** They are now kept in an
+  encrypted copy beside the vault, and the unlock screen says where.
+- **New entry and Edit did not put the cursor in the Title box**, so the first words typed were lost;
+  and Ctrl+Enter did not save while the cursor was in a one-line box.
+- **Un-maximising after unlocking** gave the wrong size and could leave the window off-centre.
+- On Wayland, Esc and unlocking again moved the window a little further each time.
+- A vault called "J. Smith" was saved without the `.pvault` ending, so the file picker did not list it.
+- Taking a password back from the clipboard could clear a picture or files copied since.
+- Setting the computer's clock back could keep a vault open long after the idle time.
+- Pressing Enter twice on the unlock screen could start unlocking twice.
+- A custom field with a value but no name was dropped without a word.
+- Duplicated and restored entries showed no password strength.
+- Changing any setting could reset a recycle-bin time that is not among the choices.
+- After a dialog closed, the keyboard did not go back to where it was.
+- A one-time code could be cut short in a narrow window, and right-clicking one of several selected entries
+  dropped the selection.
+
 ## [0.4.0] - 2026-12-21
 
 Escape locks and minimizes; on Windows the program now has its icon everywhere and no longer jumps about.

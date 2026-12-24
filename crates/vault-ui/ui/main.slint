@@ -1,6 +1,7 @@
 import "fonts/Inter-VF.ttf";
 import "fonts/JetBrainsMono-VF.ttf";
-import { Theme, RowDensity } from "theme.slint";
+import { Theme, RowDensity, Tip } from "theme.slint";
+import { Palettes, Scheme } from "palettes.slint";
 import { Icon, IconNames } from "icons.slint";
 import { Shell, Gate, Create, VaultUi, Editor, Generator, Prefs, ChangeMaster, Picker, Confirm, Notice, GroupPicker, Screen, ViewMode, RecentVault, NavItem, EntryRow, ColumnInfo, CustomRow, DetailData, Preset, PickerItem, Choice, CsvColumn } from "state.slint";
 import { GateScreen } from "screens/gate.slint";
@@ -11,9 +12,9 @@ import { EditorDialog } from "screens/editor.slint";
 import { GeneratorDialog } from "screens/generator.slint";
 import { SettingsDialog, ChangeMasterDialog } from "screens/settings.slint";
 import { PickerDialog, ConfirmDialog, NoticeDialog, GroupPickerDialog } from "screens/picker.slint";
-import { Toast, BusyCurtain, PvModal } from "components/overlay.slint";
+import { Toast, BusyCurtain, TipBubble } from "components/overlay.slint";
 
-export { AppTray, TrayState, Theme, RowDensity, Shell, Gate, Create, VaultUi, Editor, Generator, Prefs, ChangeMaster, Picker, Confirm, Notice, GroupPicker, Screen, ViewMode, RecentVault, NavItem, EntryRow, ColumnInfo, CustomRow, DetailData, Preset, PickerItem, Choice, CsvColumn }
+export { AppTray, TrayState, Theme, Tip, Palettes, Scheme, RowDensity, Shell, Gate, Create, VaultUi, Editor, Generator, Prefs, ChangeMaster, Picker, Confirm, Notice, GroupPicker, Screen, ViewMode, RecentVault, NavItem, EntryRow, ColumnInfo, CustomRow, DetailData, Preset, PickerItem, Choice, CsvColumn }
 
 // A sheet of every icon, for visual checks. Not used by the application.
 export component IconSheet inherits Window {
@@ -54,14 +55,36 @@ export component AppWindow inherits Window {
     default-font-family: Theme.font-sans;
     default-font-size: 13px;
 
+    // The dialogs from the bottom to the top. Each needs to know whether another one is under it, which it then
+    // dims, and whether another one is over it, which has the keyboard until it closes.
+    private property <bool> over-1: Prefs.open;
+    private property <bool> over-2: root.over-1 || Editor.open;
+    private property <bool> over-3: root.over-2 || ChangeMaster.open;
+    private property <bool> over-4: root.over-3 || Generator.open;
+    private property <bool> over-5: root.over-4 || GroupPicker.open;
+    private property <bool> over-6: root.over-5 || Picker.open;
+    private property <bool> over-7: root.over-6 || Confirm.open;
+    private property <bool> any-dialog: root.over-7 || Notice.open;
+    private property <bool> on-6: Confirm.open || Notice.open;
+    private property <bool> on-5: Picker.open || root.on-6;
+    private property <bool> on-4: GroupPicker.open || root.on-5;
+    private property <bool> on-3: Generator.open || root.on-4;
+    private property <bool> on-2: ChangeMaster.open || root.on-3;
+    private property <bool> on-1: Editor.open || root.on-2;
+
     // Screens and dialogs see a key first; an Escape that none of them wants ends up here. (An open menu
     // holds the keyboard itself, so Escape closes the menu and goes no further.)
-    private property <bool> welcome: Shell.screen == Screen.welcome;
-    private property <bool> any-dialog: Editor.open || Generator.open || Prefs.open || ChangeMaster.open || Picker.open || Confirm.open || Notice.open || GroupPicker.open;
+    private property <Screen> screen: Shell.screen;
     init => { unclaimed.focus(); }
-    // These screens have no text box that takes the keyboard by itself.
-    changed welcome => { if self.welcome { unclaimed.focus(); } }
-    changed any-dialog => { if !self.any-dialog && Shell.screen != Screen.vault { unclaimed.focus(); } }
+    // The welcome screen has no text box that takes the keyboard by itself.
+    changed screen => {
+        Tip.text = "";
+        if root.screen == Screen.welcome { unclaimed.focus(); }
+    }
+    changed any-dialog => {
+        Tip.text = "";
+        if !root.any-dialog && (Shell.screen == Screen.welcome || Shell.screen == Screen.create) { unclaimed.focus(); }
+    }
 
     unclaimed := FocusScope {
         width: parent.width;
@@ -75,19 +98,28 @@ export component AppWindow inherits Window {
             return reject;
         }
 
-        if Shell.screen == Screen.welcome || Shell.screen == Screen.unlock: GateScreen { }
+        if root.small: GateScreen { covered: root.any-dialog; }
         if Shell.screen == Screen.create: CreateScreen { }
         if Shell.screen == Screen.vault: VaultScreen { }
 
-        if Prefs.open: SettingsDialog { width: parent.width; height: parent.height; }
-        if Editor.open: EditorDialog { width: parent.width; height: parent.height; }
-        if ChangeMaster.open: ChangeMasterDialog { width: parent.width; height: parent.height; }
-        if Generator.open: GeneratorDialog { width: parent.width; height: parent.height; }
-        if GroupPicker.open: GroupPickerDialog { width: parent.width; height: parent.height; }
-        if Picker.open: PickerDialog { width: parent.width; height: parent.height; }
-        if Confirm.open: ConfirmDialog { width: parent.width; height: parent.height; }
-        if Notice.open: NoticeDialog { width: parent.width; height: parent.height; }
+        // One dimmed backdrop for all dialogs, so it does not blink when one gives way to another.
+        Rectangle {
+            background: Theme.scrim;
+            opacity: root.any-dialog ? 1 : 0;
+            animate opacity { duration: Theme.calm; }
+            visible: self.opacity > 0;
+        }
+
+        if Prefs.open: SettingsDialog { width: parent.width; height: parent.height; covered: root.on-1; }
+        if Editor.open: EditorDialog { width: parent.width; height: parent.height; over: root.over-1; covered: root.on-2; }
+        if ChangeMaster.open: ChangeMasterDialog { width: parent.width; height: parent.height; over: root.over-2; covered: root.on-3; }
+        if Generator.open: GeneratorDialog { width: parent.width; height: parent.height; over: root.over-3; covered: root.on-4; }
+        if GroupPicker.open: GroupPickerDialog { width: parent.width; height: parent.height; over: root.over-4; covered: root.on-5; }
+        if Picker.open: PickerDialog { width: parent.width; height: parent.height; over: root.over-5; covered: root.on-6; }
+        if Confirm.open: ConfirmDialog { width: parent.width; height: parent.height; over: root.over-6; covered: Notice.open; }
+        if Notice.open: NoticeDialog { width: parent.width; height: parent.height; over: root.over-7; }
     }
     Toast { text: Shell.toast; error: Shell.toast-is-error; width: parent.width; height: parent.height; }
+    TipBubble { width: parent.width; height: parent.height; }
     BusyCurtain { text: Shell.busy-text; width: parent.width; height: parent.height; }
 }

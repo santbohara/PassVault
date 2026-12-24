@@ -1,38 +1,53 @@
 import { Theme } from "../theme.slint";
-import { Icon } from "../icons.slint";
 import { PvButton, PvIconButton } from "../components/button.slint";
-import { PvSegmented, PvSwitch, PvSlider, StrengthBar, HRule } from "../components/controls.slint";
-import { PvModal } from "../components/overlay.slint";
+import { PvSegmented, PvSwitch, PvSlider, StrengthLine, Hint, Banner } from "../components/controls.slint";
+import { PvModal, PvFooter } from "../components/overlay.slint";
 import { Generator } from "../state.slint";
 
 /// A labelled on/off option.
 component Option inherits Rectangle {
     in property <string> text;
     in property <string> example;
-    in-out property <bool> checked;
+    in property <bool> checked;
     callback toggled(bool);
-    height: 36px;
+    height: 34px;
     HorizontalLayout {
         spacing: 10px;
-        Text { text: root.text; font-size: 13px; font-weight: 500; color: Theme.text; vertical-alignment: center; }
+        Text { text: root.text; font-size: 13px; color: Theme.text; vertical-alignment: center; }
         Text { text: root.example; font-size: 11px; font-family: Theme.font-mono; color: Theme.muted; vertical-alignment: center; horizontal-stretch: 1; }
-        VerticalLayout { alignment: center; PvSwitch { checked <=> root.checked; label: root.text; toggled(on) => { root.toggled(on); } } }
+        VerticalLayout { alignment: center; PvSwitch { checked: root.checked; label: root.text; toggled(on) => { root.toggled(on); } } }
     }
+}
+
+/// How long the password is.
+component Amount inherits HorizontalLayout {
+    in property <string> label;
+    in property <int> value;
+    in property <int> minimum;
+    in property <int> maximum;
+    callback changed(int);
+    spacing: 14px;
+    Text { text: root.label; font-size: 13px; color: Theme.text; vertical-alignment: center; }
+    PvSlider {
+        horizontal-stretch: 1;
+        label: root.label;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        value: root.value;
+        changed(v) => { root.changed(v); }
+    }
+    Text { text: root.value; font-size: 13px; font-weight: 700; color: Theme.text; width: 30px; vertical-alignment: center; horizontal-alignment: right; }
 }
 
 export component GeneratorDialog inherits PvModal {
     heading: "Password generator";
-    card-width: 520px;
+    card-width: 480px;
     dismissed => { Generator.close(); }
 
     VerticalLayout {
         padding: 24px;
+        padding-top: 4px;
         spacing: 16px;
-        PvSegmented {
-            options: ["Characters", "Passphrase"];
-            current: Generator.mode;
-            selected(i) => { Generator.mode = i; Generator.changed(); }
-        }
 
         // The result
         Rectangle {
@@ -40,23 +55,25 @@ export component GeneratorDialog inherits PvModal {
             background: Theme.raised;
             border-width: 1px;
             border-color: Theme.line;
-            height: max(72px, result.preferred-height + 40px);
+            height: max(72px, result.preferred-height + 32px);
             HorizontalLayout {
-                padding: 14px;
-                spacing: 8px;
+                padding-left: 16px;
+                padding-right: 8px;
+                spacing: 2px;
                 result := Text {
                     text: Generator.result;
                     font-family: Theme.font-mono;
-                    font-size: 18px;
+                    font-size: 17px;
                     font-weight: 500;
                     color: Theme.text;
-                    wrap: word-wrap;
+                    wrap: char-wrap;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                 }
+                Rectangle { width: 6px; }
                 VerticalLayout {
                     alignment: center;
-                    PvIconButton { icon: "refresh"; label: "Generate another"; size: 34px; icon-size: 16px; clicked => { Generator.regenerate(); } }
+                    PvIconButton { icon: "refresh"; label: "Make another one"; size: 34px; icon-size: 16px; clicked => { Generator.regenerate(); } }
                 }
                 VerticalLayout {
                     alignment: center;
@@ -64,65 +81,39 @@ export component GeneratorDialog inherits PvModal {
                 }
             }
         }
-        HorizontalLayout {
-            spacing: 10px;
-            StrengthBar { rating: Generator.rating; width: 110px; y: 4px; }
-            Text { text: Generator.rating-text; font-size: 12px; color: Generator.rating >= 0 ? Theme.strength-color(Generator.rating) : Theme.muted; vertical-alignment: center; }
+        StrengthLine { rating: Generator.rating; text: Generator.rating-text; }
+
+        PvSegmented {
+            options: ["Characters", "Passphrase"];
+            current: Generator.mode;
+            selected(i) => { Generator.mode = i; Generator.changed(); }
         }
 
         if Generator.mode == 0: VerticalLayout {
-            spacing: 6px;
-            HorizontalLayout {
-                spacing: 12px;
-                Text { text: "Length"; font-size: 13px; font-weight: 500; color: Theme.text; vertical-alignment: center; }
-                PvSlider {
-                    horizontal-stretch: 1;
-                    minimum: 8;
-                    maximum: 128;
-                    value: Generator.length;
-                    changed(v) => { Generator.length = v; Generator.changed(); }
-                }
-                Text { text: Generator.length; font-size: 13px; font-weight: 700; color: Theme.text; width: 32px; vertical-alignment: center; horizontal-alignment: right; }
-            }
-            Option { text: "Uppercase"; example: "A–Z"; checked <=> Generator.uppercase; toggled => { Generator.changed(); } }
-            Option { text: "Lowercase"; example: "a–z"; checked <=> Generator.lowercase; toggled => { Generator.changed(); } }
-            Option { text: "Digits"; example: "0–9"; checked <=> Generator.digits; toggled => { Generator.changed(); } }
-            Option { text: "Symbols"; example: "! @ # $ %"; checked <=> Generator.symbols; toggled => { Generator.changed(); } }
-            Option { text: "Exclude look-alikes"; example: "I l 1 O 0 o"; checked <=> Generator.exclude-ambiguous; toggled => { Generator.changed(); } }
+            spacing: 4px;
+            Amount { label: "Length"; minimum: 8; maximum: 128; value: Generator.length; changed(v) => { Generator.length = v; Generator.changed(); } }
+            Rectangle { height: 4px; }
+            Option { text: "Uppercase"; example: "A–Z"; checked: Generator.uppercase; toggled(on) => { Generator.uppercase = on; Generator.changed(); } }
+            Option { text: "Lowercase"; example: "a–z"; checked: Generator.lowercase; toggled(on) => { Generator.lowercase = on; Generator.changed(); } }
+            Option { text: "Digits"; example: "0–9"; checked: Generator.digits; toggled(on) => { Generator.digits = on; Generator.changed(); } }
+            Option { text: "Symbols"; example: "! @ # $ %"; checked: Generator.symbols; toggled(on) => { Generator.symbols = on; Generator.changed(); } }
+            Option { text: "Leave out look-alikes"; example: "I l 1 O 0 o"; checked: Generator.exclude-ambiguous; toggled(on) => { Generator.exclude-ambiguous = on; Generator.changed(); } }
         }
         if Generator.mode == 1: VerticalLayout {
-            spacing: 6px;
-            HorizontalLayout {
-                spacing: 12px;
-                Text { text: "Words"; font-size: 13px; font-weight: 500; color: Theme.text; vertical-alignment: center; }
-                PvSlider {
-                    horizontal-stretch: 1;
-                    minimum: 3;
-                    maximum: 12;
-                    value: Generator.words;
-                    changed(v) => { Generator.words = v; Generator.changed(); }
-                }
-                Text { text: Generator.words; font-size: 13px; font-weight: 700; color: Theme.text; width: 32px; vertical-alignment: center; horizontal-alignment: right; }
-            }
-            Option { text: "Capitalise each word"; checked <=> Generator.capitalize; toggled => { Generator.changed(); } }
-            Option { text: "Add a number at the end"; checked <=> Generator.append-number; toggled => { Generator.changed(); } }
-            Text { text: "Words come from the 7,776-word EFF list, 12.9 bits each."; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+            spacing: 4px;
+            Amount { label: "Words"; minimum: 3; maximum: 12; value: Generator.words; changed(v) => { Generator.words = v; Generator.changed(); } }
+            Rectangle { height: 4px; }
+            Option { text: "Capitalise each word"; checked: Generator.capitalize; toggled(on) => { Generator.capitalize = on; Generator.changed(); } }
+            Option { text: "Add a number at the end"; checked: Generator.append-number; toggled(on) => { Generator.append-number = on; Generator.changed(); } }
+            Hint { text: "Easy to remember and type: the words come from a list of 7,776."; }
         }
 
-        if Generator.note != "": Text { text: Generator.note; font-size: 12px; color: Theme.danger; wrap: word-wrap; }
-        Text { text: "Generated with the operating system's secure random source. Nothing generated here is stored or logged."; font-size: 11px; color: Theme.muted; wrap: word-wrap; }
+        if Generator.note != "": Banner { kind: "danger"; text: Generator.note; }
     }
-    Rectangle {
-        height: 64px;
-        background: Theme.raised;
-        HRule { y: 0; }
-        HorizontalLayout {
-            padding-left: 24px;
-            padding-right: 24px;
-            spacing: 10px;
-            Rectangle { horizontal-stretch: 1; }
-            VerticalLayout { alignment: center; PvButton { text: "Close"; clicked => { Generator.close(); } } }
-            if Generator.for-editor: VerticalLayout { alignment: center; PvButton { text: "Use this password"; kind: "primary"; pad: 18px; clicked => { Generator.use-password(); } } }
-        }
+    PvFooter {
+        note: "Made on this computer, never stored.";
+        VerticalLayout { alignment: center; PvButton { text: Generator.for-editor ? "Cancel" : "Close"; clicked => { Generator.close(); } } }
+        if Generator.for-editor: VerticalLayout { alignment: center; PvButton { text: "Use this password"; kind: "primary"; pad: 18px; enabled: Generator.result != ""; clicked => { Generator.use-password(); } } }
+        if !Generator.for-editor: VerticalLayout { alignment: center; PvButton { text: "Copy"; icon: "copy"; kind: "primary"; pad: 18px; enabled: Generator.result != ""; clicked => { Generator.copy(); } } }
     }
 }

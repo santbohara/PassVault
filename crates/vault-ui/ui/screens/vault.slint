@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
-import { Icon } from "../icons.slint";
-import { HRule, VRule } from "../components/controls.slint";
+import { VRule } from "../components/controls.slint";
+import { MenuFrame, MenuLine, MenuRule } from "../components/menu.slint";
 import { VaultUi, ViewMode, Editor, Generator, Prefs, ChangeMaster, Picker, Confirm, Notice, GroupPicker } from "../state.slint";
 import { VaultHeader } from "../vault/header.slint";
 import { Sidebar } from "../vault/sidebar.slint";
@@ -8,36 +8,17 @@ import { StatusBar } from "../vault/status.slint";
 import { EntryList, DetailPanel } from "../vault/list.slint";
 import { TablePane } from "../vault/table.slint";
 
-/// One line of the right-click menu.
-component MenuLine inherits Rectangle {
-    in property <string> text;
-    in property <string> icon;
-    in property <string> hint;
-    in property <bool> danger: false;
-    callback chosen;
-    height: 34px;
-    border-radius: 8px;
-    background: ta.has-hover ? Theme.hover : transparent;
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 10px;
-        Icon { name: root.icon; size: 15px; color: root.danger ? Theme.danger : Theme.muted; y: (parent.height - self.height) / 2; }
-        Text { text: root.text; font-size: 13px; color: root.danger ? Theme.danger : Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
-        Text { text: root.hint; font-size: 11px; color: Theme.muted; vertical-alignment: center; }
-    }
-    ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.chosen(); } }
-}
-
 export component VaultScreen inherits Rectangle {
     background: Theme.bg;
     // The sidebar starts closed. The handle in the header slides it open beside the list, which is pushed
     // aside to make room; the same handle slides it shut. It works the same at every window size.
     private property <length> dock-width: VaultUi.sidebar-open ? 236px : 0px;
-    animate dock-width { duration: 180ms; easing: ease-in-out; }
+    animate dock-width { duration: Theme.calm; easing: ease-in-out; }
     private property <length> menu-x: 0px;
     private property <length> menu-y: 0px;
     private property <string> menu-id;
+    /// The menu is about all the selected entries, not only the one that was clicked.
+    private property <bool> many: VaultUi.selected-count > 1;
     public function focus-keys() { keys.focus(); }
     init => { keys.focus(); }
     // Dialogs take the keyboard focus; when the last one closes, the shortcuts must work again.
@@ -53,6 +34,7 @@ export component VaultScreen inherits Rectangle {
             if event.modifiers.control || event.modifiers.meta {
                 if event.text == "f" { header.focus-search(); return accept; }
                 if event.text == "n" { VaultUi.new-entry(); return accept; }
+                if event.text == "a" { VaultUi.select-all(); return accept; }
                 if event.text == "b" { VaultUi.copy(VaultUi.detail.id, "username"); return accept; }
                 if event.text == "c" { VaultUi.copy(VaultUi.detail.id, "password"); return accept; }
                 if event.text == "t" { VaultUi.copy(VaultUi.detail.id, "totp"); return accept; }
@@ -67,6 +49,8 @@ export component VaultScreen inherits Rectangle {
             if event.text == " " { VaultUi.toggle-reveal(); return accept; }
             if event.text == Key.DownArrow { VaultUi.move-selection(1); return accept; }
             if event.text == Key.UpArrow { VaultUi.move-selection(-1); return accept; }
+            if event.text == Key.Home { VaultUi.jump(false); return accept; }
+            if event.text == Key.End { VaultUi.jump(true); return accept; }
             // Escape undoes a selection of several entries; otherwise it is left for the window (lock).
             if event.text == Key.Escape && VaultUi.selected-count > 1 {
                 VaultUi.clear-selection();
@@ -82,6 +66,7 @@ export component VaultScreen inherits Rectangle {
                     VaultUi.sidebar-open = !VaultUi.sidebar-open;
                     VaultUi.sidebar-toggled(VaultUi.sidebar-open);
                 }
+                leave-search => { keys.focus(); }
             }
             HorizontalLayout {
                 // The sidebar keeps its own width and slides out from under the list's edge as the space
@@ -114,8 +99,9 @@ export component VaultScreen inherits Rectangle {
 
     function open-menu(id: string, x: length, y: length) {
         root.menu-id = id;
-        root.menu-x = min(x, root.width - 250px);
-        root.menu-y = min(y, root.height - 330px);
+        // The whole menu stays inside the window: eight lines and two rules at the most.
+        root.menu-x = max(8px, min(x, root.width - 248px));
+        root.menu-y = max(8px, min(y, root.height - (VaultUi.in-bin ? 90px : root.many ? 100px : 300px)));
         menu.show();
     }
 
@@ -124,29 +110,24 @@ export component VaultScreen inherits Rectangle {
         y: root.menu-y;
         width: 240px;
         close-policy: close-on-click-outside;
-        Rectangle {
-            background: Theme.surface;
-            border-radius: Theme.radius;
-            border-width: 1px;
-            border-color: Theme.line;
-            drop-shadow-blur: 20px;
-            drop-shadow-color: #00000055;
-            drop-shadow-offset-y: 6px;
-            VerticalLayout {
-                padding: 6px;
-                spacing: 1px;
-                if !VaultUi.in-bin: MenuLine { text: "Copy username"; icon: "user"; hint: "Ctrl B"; chosen => { VaultUi.copy(root.menu-id, "username"); menu.close(); } }
-                if !VaultUi.in-bin: MenuLine { text: "Copy password"; icon: "key"; hint: "Ctrl C"; chosen => { VaultUi.copy(root.menu-id, "password"); menu.close(); } }
-                if !VaultUi.in-bin && VaultUi.has-detail && VaultUi.detail.has-totp: MenuLine { text: "Copy one-time code"; icon: "clock"; hint: "Ctrl T"; chosen => { VaultUi.copy(root.menu-id, "totp"); menu.close(); } }
-                if !VaultUi.in-bin: MenuLine { text: "Copy address"; icon: "globe"; hint: "Ctrl U"; chosen => { VaultUi.copy(root.menu-id, "url"); menu.close(); } }
-                if !VaultUi.in-bin: HRule { }
-                if !VaultUi.in-bin: MenuLine { text: "Edit entry"; icon: "edit"; hint: "Enter"; chosen => { VaultUi.edit-entry(root.menu-id); menu.close(); } }
-                if !VaultUi.in-bin: MenuLine { text: "Duplicate"; icon: "copy"; chosen => { VaultUi.duplicate-entry(root.menu-id); menu.close(); } }
-                if !VaultUi.in-bin: MenuLine { text: "Move to…"; icon: "folder"; chosen => { VaultUi.move-selected(); menu.close(); } }
-                if !VaultUi.in-bin: HRule { }
-                if !VaultUi.in-bin: MenuLine { text: "Move to Recycle bin"; icon: "trash"; hint: "Del"; danger: true; chosen => { VaultUi.delete-entries(); menu.close(); } }
-                if VaultUi.in-bin: MenuLine { text: "Restore"; icon: "restore"; chosen => { VaultUi.restore-entries(); menu.close(); } }
-                if VaultUi.in-bin: MenuLine { text: "Delete forever"; icon: "trash"; danger: true; chosen => { VaultUi.purge-entries(); menu.close(); } }
+        MenuFrame {
+            if !VaultUi.in-bin && !root.many: VerticalLayout {
+                MenuLine { text: "Copy username"; icon: "user"; hint: "Ctrl B"; chosen => { VaultUi.copy(root.menu-id, "username"); menu.close(); } }
+                MenuLine { text: "Copy password"; icon: "key"; hint: "Ctrl C"; chosen => { VaultUi.copy(root.menu-id, "password"); menu.close(); } }
+                if VaultUi.has-detail && VaultUi.detail.has-totp: MenuLine { text: "Copy one-time code"; icon: "clock"; hint: "Ctrl T"; chosen => { VaultUi.copy(root.menu-id, "totp"); menu.close(); } }
+                MenuLine { text: "Copy address"; icon: "globe"; hint: "Ctrl U"; chosen => { VaultUi.copy(root.menu-id, "url"); menu.close(); } }
+                MenuRule { }
+                MenuLine { text: "Edit"; icon: "edit"; hint: "Enter"; chosen => { VaultUi.edit-entry(root.menu-id); menu.close(); } }
+                MenuLine { text: "Duplicate"; icon: "copy"; chosen => { VaultUi.duplicate-entry(root.menu-id); menu.close(); } }
+            }
+            if !VaultUi.in-bin: VerticalLayout {
+                MenuLine { text: root.many ? "Move " + VaultUi.selected-count + " entries to…" : "Move to…"; icon: "folder"; chosen => { VaultUi.move-selected(); menu.close(); } }
+                MenuRule { }
+                MenuLine { text: root.many ? "Delete " + VaultUi.selected-count + " entries" : "Delete"; icon: "trash"; hint: "Del"; danger: true; chosen => { VaultUi.delete-entries(); menu.close(); } }
+            }
+            if VaultUi.in-bin: VerticalLayout {
+                MenuLine { text: root.many ? "Restore " + VaultUi.selected-count + " entries" : "Restore"; icon: "restore"; chosen => { VaultUi.restore-entries(); menu.close(); } }
+                MenuLine { text: "Delete for good…"; icon: "trash"; danger: true; chosen => { VaultUi.purge-entries(); menu.close(); } }
             }
         }
     }
