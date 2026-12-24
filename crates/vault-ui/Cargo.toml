@@ -36,7 +36,7 @@ slint = { version = "1.19", default-features = false, features = [
 png = { version = "0.18", optional = true }
 
 [target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
-fontique = { version = "0.12", features = ["fontconfig-dlopen"] }
+fontique = { version = "0.14", features = ["fontconfig-dlopen"] }
 
 [build-dependencies]
 slint-build = "1.19"
