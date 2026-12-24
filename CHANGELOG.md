@@ -7,6 +7,8 @@ tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
 Colour palettes, a simpler and calmer interface, and no more ways to lose what you typed.
 
 ### Added
@@ -263,7 +265,8 @@ First tagged build. Foundations only; there is no graphical application yet.
   `SHA256SUMS` and build-provenance attestations.
 - Project documents: plan, threat model, releasing guide, security policy, GPL-3.0-only license.
 
-[Unreleased]: https://github.com/santbohara/PassVault/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/santbohara/PassVault/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/santbohara/PassVault/releases/tag/v0.5.0
 [0.4.0]: https://github.com/santbohara/PassVault/releases/tag/v0.4.0
 [0.3.0]: https://github.com/santbohara/PassVault/releases/tag/v0.3.0
 [0.2.1]: https://github.com/santbohara/PassVault/releases/tag/v0.2.1
