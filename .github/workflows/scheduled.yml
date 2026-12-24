@@ -40,9 +40,24 @@ jobs:
       - run: cargo deny --locked check advisories
       - run: cargo audit
 
+  # One job per target, so each has its own time limit: all of them in one job needed far more than that
+  # job's limit and was always cancelled. A new target goes here and in the smoke test in ci.yml.
   fuzz-long:
+    name: fuzz ${{ matrix.target }} (10 min)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - parse_header
+          - open_vault
+          - roundtrip
+          - payload_decode
+          - totp_uri
+          - kdbx_convert
+          - kdbx_import
+          - csv_import
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,22 +76,22 @@ jobs:
         if: steps.tools.outputs.cache-hit != 'true'
         run: cargo install --locked --root ~/.tools cargo-fuzz --version 0.13.2
       - run: echo "$HOME/.tools/bin" >> "$GITHUB_PATH"
-      - name: Fuzz each target for 10 minutes
+      - name: Fuzz for 10 minutes
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
-          for target in parse_header open_vault roundtrip payload_decode totp_uri kdbx_convert kdbx_import; do
-            # Targets with seed files start from them; the first directory is where new finds are kept.
-            seeds=""
-            if [ -d "fuzz/seeds/$target" ]; then
-              mkdir -p "fuzz/corpus/$target"
-              seeds="fuzz/corpus/$target fuzz/seeds/$target"
-            fi
-            # Long inputs let the structured targets build something worth converting.
-            cargo "+$FUZZ_NIGHTLY" fuzz run "$target" $seeds -- -max_total_time=600 -max_len=4096 -len_control=0
-          done
+          # Targets with seed files start from them; the first directory is where new finds are kept.
+          seeds=""
+          if [ -d "fuzz/seeds/$TARGET" ]; then
+            mkdir -p "fuzz/corpus/$TARGET"
+            seeds="fuzz/corpus/$TARGET fuzz/seeds/$TARGET"
+          fi
+          # Long inputs let the structured targets build something worth converting.
+          cargo "+$FUZZ_NIGHTLY" fuzz run "$TARGET" $seeds -- -max_total_time=600 -max_len=4096 -len_control=0
       - name: Keep any crashing input
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-artifacts
+          name: fuzz-artifacts-${{ matrix.target }}
           path: fuzz/artifacts
           if-no-files-found: ignore

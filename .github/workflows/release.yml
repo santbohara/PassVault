@@ -86,7 +86,9 @@ jobs:
     needs: verify
     runs-on: ${{ matrix.runner }}
     strategy:
-      fail-fast: true
+      # Let the other builds finish if one fails, for example when GitHub has no macOS runner free, so
+      # "Re-run failed jobs" repeats only that one. Nothing is published unless all of them succeed.
+      fail-fast: false
       matrix:
         include:
           # `ext` is the executable suffix: both `passvault` (the desktop app) and `pvault` (the command
