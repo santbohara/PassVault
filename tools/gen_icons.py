@@ -19,6 +19,7 @@ ICONS = {
     "chevron-right": [("path", "m9 6 6 6-6 6")],
     "check": [("path", "m5 12 5 5L20 7")],
     "plus": [("path", "M12 5v14M5 12h14")],
+    "sort": [("path", "M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5")],
     "minus": [("path", "M5 12h14")],
     "eye": [("path", "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"), ("circle", 12, 12, 3)],
     "eye-off": [
@@ -71,6 +72,7 @@ ICONS = {
     "file": [("path", "M6 3h8l4 4v14H6z"), ("path", "M14 3v4h4")],
     "download": [("path", "M12 4v11M7 11l5 5 5-5M5 20h14")],
     "external": [("path", "M14 4h6v6M20 4 10 14M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5")],
+    "home": [("path", "M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z")],
     "user": [("circle", 12, 8, 4), ("path", "M4 21a8 8 0 0 1 16 0")],
     "tag": [("path", "M3 12V4h8l10 10-8 8z"), ("circle", 7.5, 8.5, 1)],
     "arrow-up": [("path", "M12 19V5M6 11l6-6 6 6")],

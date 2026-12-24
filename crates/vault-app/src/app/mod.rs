@@ -34,7 +34,6 @@ use zeroize::Zeroizing;
 
 use crate::browse::{Nav, Selection, Sort};
 use crate::clipboard::{Clipboard, Keeper};
-use crate::picker::Browser;
 use crate::settings::{self, Paths, Settings};
 use crate::timefmt;
 
@@ -99,6 +98,8 @@ pub struct Hooks {
     pub hide_window: Option<Box<dyn Fn()>>,
     /// Minimises the window to the taskbar.
     pub minimize_window: Option<Box<dyn Fn()>>,
+    /// Ends the program (the user confirmed it after being asked).
+    pub quit: Option<Box<dyn Fn()>>,
 }
 
 impl std::fmt::Debug for Hooks {
@@ -163,6 +164,25 @@ pub(crate) enum Prompt {
     Info,
     /// Waiting for the name of a new group (inside this parent).
     NewGroup(vault_core::GroupId),
+    /// Waiting for a group's new name.
+    RenameGroup(vault_core::GroupId),
+    /// A group and what is in it go to the recycle bin.
+    DeleteGroup(vault_core::GroupId),
+    /// Closing the editor would throw away what was typed.
+    DiscardEdit,
+    /// Quitting would lose something.
+    Quit,
+}
+
+/// What to do about a request to close the window or quit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Closing {
+    /// End the program; everything is cleaned up.
+    Quit,
+    /// Only hide the window (it stays in the tray).
+    Hide,
+    /// Do nothing yet: the user is being asked about something that would be lost.
+    Stay,
 }
 
 /// The controller.
@@ -210,6 +230,7 @@ impl App {
         let damaged = matches!(loaded, settings::Loaded::Damaged(_));
         let settings = loaded.into_settings();
         let now = (config.clock)();
+        let window = crate::window::Fitter::new(remembered_window(&settings));
         let mut app = Self {
             ui: ui.as_weak(),
             me,
@@ -240,7 +261,7 @@ impl App {
             poll_timer: Timer::default(),
             strength_timer: Timer::default(),
             kdf_time: None,
-            window: crate::window::Fitter::default(),
+            window,
         };
         app.initialise(damaged);
         app
@@ -296,19 +317,36 @@ impl App {
 
     pub(crate) fn apply_theme(&self) {
         let mode = self.settings.theme.index();
-        let (light, dark, accent) = (
-            i32::try_from(self.settings.light_style).unwrap_or(0),
-            i32::try_from(self.settings.dark_style).unwrap_or(0),
-            i32::try_from(self.settings.accent).unwrap_or(0),
-        );
+        let palette = self.settings.palette_index();
+        let accent = i32::try_from(self.settings.accent).unwrap_or(0);
         self.with_ui(|ui| {
             let t = ui.global::<Theme>();
             t.set_mode(mode);
-            t.set_light_style(light);
-            t.set_dark_style(dark);
+            t.set_palette(palette);
             t.set_accent_index(accent);
             crate::window::sync_title_bar(ui);
         });
+    }
+
+    /// The window has a new inner size, in physical pixels (or was maximised or restored).
+    pub fn on_resized(&mut self, width: u32, height: u32) {
+        if let Some(ui) = self.ui.upgrade() {
+            self.window.note(&ui, width, height);
+        }
+    }
+
+    /// Keeps the size of the vault window for the next start. Not worth a message if it cannot be written.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a window's size, checked on reading
+    pub(crate) fn remember_window(&mut self) {
+        let (size, maximized) = self.window.remembered();
+        let (width, height) = size.map_or((0, 0), |s| {
+            (s.width.round() as u32, s.height.round() as u32)
+        });
+        let s = &mut self.settings;
+        if (s.window_width, s.window_height, s.window_maximized) != (width, height, maximized) {
+            (s.window_width, s.window_height, s.window_maximized) = (width, height, maximized);
+            let _ = settings::save(&self.paths.settings_file, &self.settings);
+        }
     }
 
     pub(crate) fn save_settings(&mut self) {
@@ -384,7 +422,27 @@ impl App {
             c.set_accept_label(accept.into());
             c.set_alternate_label(alternate.into());
             c.set_dangerous(dangerous);
+            c.set_input_label(SharedString::new());
+            c.set_input(SharedString::new());
             c.set_open(true);
+        });
+    }
+
+    /// Shows a dialog that asks for a line of text.
+    pub(crate) fn ask_for_text(
+        &mut self,
+        prompt: Prompt,
+        heading: &str,
+        body: &str,
+        accept: &str,
+        label: &str,
+        text: &str,
+    ) {
+        self.ask(prompt, heading, body, accept, "", false);
+        self.with_ui(|ui| {
+            let c = ui.global::<Confirm>();
+            c.set_input(text.into());
+            c.set_input_label(label.into());
         });
     }
 
@@ -436,6 +494,10 @@ impl App {
 
     /// Clipboard expiry, idle locking, and the one-time-code countdown.
     pub fn tick(&mut self, now: Instant) {
+        // A clock that was set back must not keep the vault open until it has caught up again.
+        if self.now() < self.activity.get() {
+            self.touch_activity();
+        }
         // Idle locking first: after the computer slept, the wall clock has moved on even if the
         // monotonic one has not, and locking also takes the clipboard back.
         if let Some(limit) = self.settings.auto_lock_seconds()
@@ -480,10 +542,15 @@ impl App {
     }
 
     /// Escape, when nothing on screen has a use for it: lock the vault and get the window out of sight, to
-    /// the tray if "minimize to tray" is on and to the taskbar otherwise. Does nothing while a dialog is
-    /// open or work is running.
+    /// the tray if "minimise to tray" is on and to the taskbar otherwise. On the form for a new vault it goes
+    /// back instead. Does nothing while a dialog is open or work is running.
     pub fn on_escape(&mut self) {
-        if self.jobs.is_busy() || self.dialog_open() {
+        if self.jobs.is_waiting() || self.dialog_open() {
+            return;
+        }
+        if self.with_ui_value(|ui| Some(ui.global::<Shell>().get_screen())) == Some(Screen::Create)
+        {
+            self.cancel_create();
             return;
         }
         // Changes that cannot be saved must not be thrown away unseen: locking asks first.
@@ -496,10 +563,13 @@ impl App {
                 hide();
             }
         } else if let Some(minimize) = &self.hooks.minimize_window {
-            // Minimised first, so that locking does not resize a window on its way out.
+            // Minimised first, and locking must not resize a window on its way out: some desktops would
+            // then bring it back in another place.
             minimize();
+            self.window.set_leaving(true);
         }
         self.lock(None);
+        self.window.set_leaving(false);
     }
 
     fn dialog_open(&self) -> bool {
@@ -517,24 +587,67 @@ impl App {
         open
     }
 
-    /// The user asked to close the window. Returns true if the window should really close.
-    pub fn on_close_requested(&mut self) -> bool {
+    /// The user asked to close the window.
+    pub fn on_close_requested(&mut self) -> Closing {
         if self.settings.tray_icon && self.settings.close_to_tray {
             self.on_minimized();
             if let Some(hide) = &self.hooks.hide_window {
                 hide();
             }
-            return false;
+            return Closing::Hide;
         }
-        self.shutdown();
-        true
+        self.request_quit()
+    }
+
+    /// The user wants to end the program. If that would lose something, asks first.
+    pub fn request_quit(&mut self) -> Closing {
+        // The vault is being re-encrypted; that takes a moment and is not something to cut short.
+        if matches!(self.state, State::Working) {
+            return Closing::Stay;
+        }
+        let saved = !self.is_open() || self.save_vault();
+        let editing = self.editor_changed();
+        if saved && !editing {
+            self.shutdown();
+            return Closing::Quit;
+        }
+        // Saving may have asked its own question (the file was changed by something else).
+        if !matches!(self.prompt, Some(Prompt::ExternalChange)) {
+            let (heading, body) = if saved {
+                (
+                    "Quit without saving this entry?",
+                    "You are still editing an entry. What you typed is lost if you quit now.",
+                )
+            } else {
+                (
+                    "Quit without saving?",
+                    "The vault could not be written to its file. If you quit now, your latest changes are lost.",
+                )
+            };
+            self.ask(Prompt::Quit, heading, body, "Quit and discard", "", true);
+        }
+        Closing::Stay
     }
 
     /// Cleans up before the program exits: takes the clipboard back and drops the vault.
     pub fn shutdown(&mut self) {
         let _ = self.clip.take_back();
         self.state = State::Closed;
+        self.remember_window();
     }
+}
+
+/// The vault window's size from the last run. Sizes no window can have (an edited file) are ignored.
+fn remembered_window(settings: &Settings) -> crate::window::Memory {
+    let usable = |n: u32| (200..=20_000).contains(&n);
+    #[allow(clippy::cast_precision_loss)] // at most 20,000
+    let size = (usable(settings.window_width) && usable(settings.window_height)).then_some(
+        crate::window::Size {
+            width: settings.window_width as f32,
+            height: settings.window_height as f32,
+        },
+    );
+    crate::window::Memory::restored(size, settings.window_maximized)
 }
 
 /// Connects every interface callback to the controller. Call once after [`App::new`].
@@ -562,6 +675,7 @@ pub fn install(app: &Rc<RefCell<App>>, ui: &AppWindow) {
     on!(Gate, on_import_keepass, |a| a.start_create(true));
 
     // Create / import
+    on!(Create, on_name_edited, |a, t| a.create_name_edited(&t));
     on!(Create, on_password_edited, |a, t| a
         .create_password_edited(&t));
     on!(Create, on_browse_location, |a| a.pick_create_location());
@@ -629,6 +743,14 @@ pub fn install(app: &Rc<RefCell<App>>, ui: &AppWindow) {
     on!(VaultUi, on_empty_bin, |a| a.empty_bin());
     on!(VaultUi, on_move_selected, |a| a.start_move());
     on!(VaultUi, on_add_group, |a| a.add_group());
+    on!(VaultUi, on_add_group_in, |a, id| a.add_group_in(&id));
+    on!(VaultUi, on_rename_group, |a, id| a.rename_group(&id));
+    on!(VaultUi, on_delete_group, |a, id| a.delete_group(&id));
+    on!(VaultUi, on_save_now, |a| a.save_now());
+    on!(VaultUi, on_select_all, |a| a.select_all());
+    on!(VaultUi, on_jump, |a, to_end| a.jump_selection(to_end));
+    on!(VaultUi, on_search_accepted, |a| a.search_accepted());
+    on!(VaultUi, on_search_everywhere, |a| a.search_everywhere());
     on!(VaultUi, on_open_url, |a, id| a.copy(&id, "url"));
     on!(VaultUi, on_lock, |a| a.lock_checked());
     on!(VaultUi, on_open_settings, |a| a.open_settings());
@@ -683,27 +805,28 @@ pub(crate) fn plain_path(path: &std::path::Path) -> std::path::PathBuf {
     }
 }
 
-/// Helpers to build interface values.
+/// The folder a vault is in, written the short way ("~" for the home folder).
+pub(crate) fn short_folder(path: &std::path::Path) -> String {
+    let path = plain_path(path);
+    let Some(folder) = path.parent() else {
+        return String::new();
+    };
+    match dirs::home_dir().and_then(|home| folder.strip_prefix(home).ok().map(PathBuf::from)) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+        Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+        None => folder.display().to_string(),
+    }
+}
+
+/// The line under a vault's name: where it is and when it was last opened.
 pub(crate) fn recent_detail(
     path: &std::path::Path,
     last_opened: Timestamp,
     now: Timestamp,
 ) -> String {
-    let path = plain_path(path);
-    let folder = path.parent().map(|p| {
-        let shown = p.display().to_string();
-        match dirs::home_dir() {
-            Some(home) => match p.strip_prefix(&home) {
-                Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
-                Ok(rest) => format!("~/{}", rest.display()),
-                Err(_) => shown,
-            },
-            None => shown,
-        }
-    });
     format!(
         "{} · opened {}",
-        folder.unwrap_or_default(),
+        short_folder(path),
         timefmt::ago(last_opened, now)
     )
 }
@@ -743,7 +866,3 @@ pub(crate) fn recent_item(name: &str, path: &std::path::Path, detail: String) ->
         detail: detail.into(),
     }
 }
-
-// Keep the compiler from warning about items only some builds use.
-#[allow(dead_code)]
-fn _uses(_: &dyn slint::Model<Data = Choice>, _: Browser) {}

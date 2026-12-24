@@ -1,5 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "../icons.slint";
+import { PvIconButton } from "button.slint";
+import { PvScrollBar } from "scroll.slint";
 
 /// A one-line text box. With `password` the text is hidden. `@children` go at the right end (for example
 /// a show/hide button).
@@ -12,6 +14,8 @@ export component PvField inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> read-only: false;
     in property <string> icon;
+    /// What a screen reader calls the box.
+    in property <string> label: root.placeholder;
     in property <length> font-size: 14px;
     out property <bool> has-focus: input.has-focus;
     callback edited(string);
@@ -23,16 +27,17 @@ export component PvField inherits Rectangle {
     public function focus-field() { input.focus(); }
     public function select-field() { input.select-all(); }
 
-    height: 40px;
+    height: Theme.control;
     border-radius: Theme.radius;
-    border-width: 1px;
+    border-width: input.has-focus || root.invalid ? 2px : 1px;
     border-color: root.invalid ? Theme.danger : input.has-focus ? Theme.accent : Theme.line;
+    animate border-color { duration: Theme.quick; }
     background: root.enabled ? Theme.surface : Theme.raised;
-    opacity: root.enabled ? 1 : 0.7;
+    opacity: root.enabled ? 1 : 0.6;
 
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 8px;
+        padding-left: 11px;
+        padding-right: 4px;
         spacing: 8px;
         if root.icon != "": Icon {
             name: root.icon;
@@ -48,6 +53,7 @@ export component PvField inherits Rectangle {
                 width: parent.width;
                 text: root.placeholder;
                 color: Theme.muted;
+                opacity: 0.85;
                 font-size: root.font-size;
                 font-family: root.mono ? Theme.font-mono : Theme.font-sans;
                 vertical-alignment: center;
@@ -65,6 +71,8 @@ export component PvField inherits Rectangle {
                 selection-background-color: Theme.accent;
                 selection-foreground-color: Theme.accent-fg;
                 vertical-alignment: center;
+                accessible-role: text-input;
+                accessible-label: root.label;
                 x: 0;
                 width: parent.width;
                 height: parent.height;
@@ -83,6 +91,23 @@ export component PvField inherits Rectangle {
     }
 }
 
+/// A text box for a password, with a button to show it.
+export component PvPasswordField inherits PvField {
+    in-out property <bool> shown: false;
+    password: !root.shown;
+    icon: "lock";
+    VerticalLayout {
+        alignment: center;
+        PvIconButton {
+            icon: root.shown ? "eye-off" : "eye";
+            label: root.shown ? "Hide password" : "Show password";
+            size: 28px;
+            icon-size: 16px;
+            clicked => { root.shown = !root.shown; }
+        }
+    }
+}
+
 /// A text box with several lines, for notes.
 export component PvTextArea inherits Rectangle {
     in-out property <string> text;
@@ -93,16 +118,17 @@ export component PvTextArea inherits Rectangle {
 
     min-height: 80px;
     border-radius: Theme.radius;
-    border-width: 1px;
+    border-width: input.has-focus ? 2px : 1px;
     border-color: input.has-focus ? Theme.accent : Theme.line;
     background: Theme.surface;
     clip: true;
 
-    Flickable {
+    view := Flickable {
         x: 0;
         y: 0;
         width: parent.width;
         height: parent.height;
+        interactive: false;
         content-height: max(self.height, input.preferred-height + 20px);
         if root.text == "" && root.placeholder != "": Text {
             x: 12px;
@@ -110,12 +136,15 @@ export component PvTextArea inherits Rectangle {
             width: parent.width - 24px;
             text: root.placeholder;
             color: Theme.muted;
+            opacity: 0.85;
             font-size: root.font-size;
         }
         input := TextInput {
             x: 12px;
             y: 10px;
             width: parent.width - 24px;
+            // The whole box takes a click, not only the lines that have text.
+            height: max(self.preferred-height, root.height - 20px);
             text <=> root.text;
             wrap: word-wrap;
             single-line: false;
@@ -124,7 +153,22 @@ export component PvTextArea inherits Rectangle {
             color: Theme.text;
             selection-background-color: Theme.accent;
             selection-foreground-color: Theme.accent-fg;
+            accessible-role: text-input;
+            accessible-label: root.placeholder;
             edited => { root.edited(self.text); }
+            // Typing past the edge scrolls along.
+            cursor-position-changed(pos) => {
+                if pos.y + input.y + view.content-y < 6px {
+                    view.content-y = min(0px, 6px - pos.y - input.y);
+                } else if pos.y + input.y + 22px + view.content-y > view.height {
+                    view.content-y = view.height - pos.y - input.y - 22px;
+                }
+            }
         }
+    }
+    PvScrollBar {
+        page: view.height;
+        content: view.content-height;
+        position <=> view.content-y;
     }
 }

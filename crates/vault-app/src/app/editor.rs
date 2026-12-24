@@ -1,5 +1,6 @@
 //! The entry editor and the password generator.
 
+use std::hash::{Hash as _, Hasher as _};
 use std::time::{Duration, Instant};
 
 use slint::ComponentHandle as _;
@@ -10,7 +11,7 @@ use vault_core::{CustomField, EntryId, Fields, Secret, Totp};
 use vault_ui::{CustomRow, Editor, Generator};
 
 use super::vault_view::core_message;
-use super::{App, choice};
+use super::{App, Prompt, choice};
 use crate::browse::{self, GroupChoice, Nav};
 use crate::{strength, timefmt};
 
@@ -23,6 +24,9 @@ pub(crate) struct EditorSession {
     groups: Vec<GroupChoice>,
     /// The colour that was derived from the title when it was last set automatically.
     auto_color: i32,
+    /// What the form held when it opened, to tell whether anything was typed. Only a hash is kept, so there
+    /// is no second copy of the secrets.
+    opened_as: u64,
 }
 
 /// Turns the text in the one-time-code box into settings: empty is none, `otpauth://` is a link, anything
@@ -90,6 +94,7 @@ impl App {
             e.set_color(color);
             e.set_open(true);
         });
+        self.note_opened();
     }
 
     pub(crate) fn edit_entry(&mut self, id: &str) {
@@ -156,6 +161,47 @@ impl App {
         if let Some((text, _)) = &totp {
             self.editor_totp_edited(text);
         }
+        self.note_opened();
+    }
+
+    /// Remembers what the form holds now as "nothing changed yet".
+    fn note_opened(&mut self) {
+        let now = self.form_hash();
+        if let Some(session) = &mut self.editor {
+            session.opened_as = now;
+        }
+    }
+
+    /// Everything on the form, as one number.
+    fn form_hash(&self) -> u64 {
+        let mut hasher = std::hash::DefaultHasher::new();
+        self.with_ui(|ui| {
+            let e = ui.global::<Editor>();
+            for text in [
+                e.get_title(),
+                e.get_username(),
+                e.get_password(),
+                e.get_url(),
+                e.get_notes(),
+                e.get_totp(),
+                e.get_tags_text(),
+                e.get_expires(),
+            ] {
+                text.as_str().hash(&mut hasher);
+            }
+            (e.get_has_expiry(), e.get_color(), e.get_group()).hash(&mut hasher);
+        });
+        for row in self.custom.iter() {
+            (row.name.as_str(), row.value.as_str(), row.protected).hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
+    /// Whether the editor is open and something in it was changed.
+    pub(crate) fn editor_changed(&self) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(|session| session.opened_as != self.form_hash())
     }
 
     /// Resets every field and records what is being edited.
@@ -168,6 +214,7 @@ impl App {
             original_totp: None,
             groups,
             auto_color,
+            opened_as: 0,
         });
         self.custom.set_vec(Vec::new());
         self.with_ui(|ui| {
@@ -192,7 +239,7 @@ impl App {
         });
     }
 
-    fn close_editor(&mut self) {
+    pub(crate) fn close_editor(&mut self) {
         self.editor = None;
         self.custom.set_vec(Vec::new());
         self.with_ui(|ui| {
@@ -207,8 +254,19 @@ impl App {
         });
     }
 
+    /// Cancel, Escape or a click outside: asks first if something was typed.
     pub(crate) fn cancel_editor(&mut self) {
-        self.close_editor();
+        if !self.editor_changed() {
+            return self.close_editor();
+        }
+        self.ask(
+            Prompt::DiscardEdit,
+            "Discard your changes?",
+            "What you typed in this entry has not been saved.",
+            "Discard",
+            "",
+            true,
+        );
     }
 
     // ---- live feedback while typing ------------------------------------------------------------------------
@@ -366,6 +424,13 @@ impl App {
         else {
             return self.editor_error("Choose a group.");
         };
+        if self
+            .custom
+            .iter()
+            .any(|r| r.name.trim().is_empty() && !r.value.is_empty())
+        {
+            return self.editor_error("Give every custom field a name, or remove it.");
+        }
         let custom: Vec<CustomField> = self
             .custom
             .iter()
@@ -532,7 +597,13 @@ impl App {
             .clipboard_clear_seconds()
             .map(|s| Duration::from_secs(u64::from(s)));
         match self.clip.copy_secret(&result, Instant::now(), after) {
-            Ok(()) => self.toast("Copied. It will be cleared from the clipboard soon.", false),
+            Ok(()) => {
+                let tail = self
+                    .settings
+                    .clipboard_clear_seconds()
+                    .map_or_else(String::new, |s| format!(" It will be cleared in {s} s."));
+                self.toast(&format!("Password copied.{tail}"), false);
+            }
             Err(e) => self.toast(&format!("Could not use the clipboard: {e}"), true),
         }
     }

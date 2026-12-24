@@ -14,12 +14,15 @@
 //! A minimised window is never resized: Windows throws the new size away. A vault that locks while the
 //! window is minimised leaves it at its size, so it comes back exactly where it was.
 //!
+//! The size the user gave the window is followed all the time ([`Fitter::note`]), not only when the vault
+//! locks: a maximised window cannot say how big it was before. It is also kept between runs.
+//!
 //! What the window system does with these requests (a maximised window being restored, a size being
 //! honoured) can only be seen on a real window, not in the in-memory windows the tests use.
 
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use slint::winit_030::{CustomApplicationHandler, EventResult, WinitWindowAccessor as _, winit};
 use slint::{ComponentHandle as _, LogicalSize, Timer};
@@ -36,6 +39,21 @@ impl Size {
     /// A window that has not been shown yet reports no size; that is nothing worth remembering.
     fn is_usable(self) -> bool {
         self.width >= 1.0 && self.height >= 1.0
+    }
+
+    /// Whether two sizes are the same to the eye (rounding between physical and logical pixels aside).
+    fn is_near(self, other: Self) -> bool {
+        (self.width - other.width).abs() < 2.0 && (self.height - other.height).abs() < 2.0
+    }
+
+    /// No larger than `limit` in either direction: a size remembered from a big monitor must not hang off
+    /// a small one.
+    #[must_use]
+    pub fn within(self, limit: Self) -> Self {
+        Self {
+            width: self.width.min(limit.width),
+            height: self.height.min(limit.height),
+        }
     }
 }
 
@@ -68,10 +86,10 @@ pub fn wants_small(screen: Screen) -> bool {
 pub struct Memory {
     /// Whether the window is in the small state (the one the first screen asks for).
     small: bool,
-    /// The size of the window when the user left the full state. `None` until then, and when the window
-    /// was maximised (its size then is the screen's, not one to go back to).
+    /// The size the user last gave the window in the full state. `None` until there is one. A maximised
+    /// window does not count: its size is the screen's, not one to go back to.
     full: Option<Size>,
-    /// Whether the window was maximised when the user left the full state.
+    /// Whether the window was maximised when it was last seen in the full state.
     maximized: bool,
 }
 
@@ -83,6 +101,27 @@ impl Memory {
             small: true,
             full: None,
             maximized: false,
+        }
+    }
+
+    /// Like [`Memory::starting_small`], with what was remembered from the last run.
+    #[must_use]
+    pub fn restored(full: Option<Size>, maximized: bool) -> Self {
+        Self {
+            small: true,
+            full: full.filter(|size| size.is_usable()),
+            maximized,
+        }
+    }
+
+    /// The window has this size now. Only the full state is worth remembering.
+    pub fn note(&mut self, now: Size, maximized: bool) {
+        if self.small || !now.is_usable() {
+            return;
+        }
+        self.maximized = maximized;
+        if !maximized {
+            self.full = Some(now);
         }
     }
 
@@ -114,27 +153,90 @@ pub struct Fitter {
     memory: Memory,
     /// Counts requests, so a resize that was overtaken by a newer screen change does nothing.
     latest: Rc<Cell<u32>>,
+    /// Sizes reported before this moment belong to a resize of our own that is still under way.
+    quiet_until: Option<Instant>,
+    /// The size to give the window when the user un-maximises it, if it was this program that maximised it
+    /// (after unlocking). Some window systems then only remember the small window it grew from.
+    unmaximised: Option<Size>,
+    /// The window is being minimised. Wayland never says that a window is, so it has to be told.
+    leaving: bool,
 }
 
 impl Default for Fitter {
     fn default() -> Self {
-        Self {
-            memory: Memory::starting_small(),
-            latest: Rc::new(Cell::new(0)),
-        }
+        Self::new(Memory::starting_small())
     }
 }
 
 /// How long to wait between two looks at a window that is still being un-maximised, and how many looks.
 const SETTLE_EVERY: Duration = Duration::from_millis(25);
 const SETTLE_TRIES: u32 = 20;
+/// How long after a screen change the reported sizes are still those of our own resizing.
+const QUIET: Duration = Duration::from_millis(700);
+/// How long a window system that places windows itself (Wayland) gets to take in one change before the next.
+/// Two at once look like one to it, and it then forgets where the window was.
+const BREATH: Duration = Duration::from_millis(60);
 
 impl Fitter {
+    /// Starts from what is remembered of the last run.
+    #[must_use]
+    pub fn new(memory: Memory) -> Self {
+        Self {
+            memory,
+            latest: Rc::new(Cell::new(0)),
+            quiet_until: None,
+            unmaximised: None,
+            leaving: false,
+        }
+    }
+
+    /// Screen changes while the window is on its way out do not resize it: it comes back as it was left,
+    /// and in the same place.
+    pub fn set_leaving(&mut self, leaving: bool) {
+        self.leaving = leaving;
+    }
+
+    /// The size to open the vault at next time, and whether maximised.
+    #[must_use]
+    pub fn remembered(&self) -> (Option<Size>, bool) {
+        (self.memory.full, self.memory.maximized)
+    }
+
+    /// The window system reported a new inner size, in physical pixels: remember it, if it is one the user
+    /// chose. (The interface hears of it only after this, so asking `ui` would give the size before.)
+    pub fn note(&mut self, ui: &AppWindow, width: u32, height: u32) {
+        if self.quiet_until.is_some_and(|until| Instant::now() < until) || is_minimized(ui) {
+            return;
+        }
+        let window = ui.window();
+        let maximized = window
+            .with_winit_window(winit::window::Window::is_maximized)
+            .unwrap_or(false);
+        let size = slint::PhysicalSize::new(width, height).to_logical(window.scale_factor());
+        let now = Size {
+            width: size.width,
+            height: size.height,
+        };
+        if !maximized
+            && !self.memory.small
+            && let Some(wanted) = self.unmaximised.take()
+            && !now.is_near(wanted)
+        {
+            // Un-maximised by the user, and the window system went back to some size of its own.
+            self.quiet_until = Some(Instant::now() + QUIET);
+            window.set_size(LogicalSize::new(wanted.width, wanted.height));
+            centre_with(ui, Some(wanted));
+            self.memory.note(wanted, false);
+            return;
+        }
+        self.memory.note(now, maximized);
+    }
+
     /// Call after the screen has changed.
     pub fn screen_changed(&mut self, ui: &AppWindow, screen: Screen) {
         let window = ui.window();
         // Nothing is remembered or resized while minimised, so the window comes back as it was left.
-        if window.is_fullscreen() || is_minimized(ui) {
+        if self.leaving || window.is_fullscreen() || is_minimized(ui) {
             return;
         }
         let shell = ui.global::<Shell>();
@@ -148,22 +250,27 @@ impl Fitter {
                 height: shell.get_full_height(),
             },
         };
-        let now = window.size().to_logical(window.scale_factor());
-        let now = Size {
-            width: now.width,
-            height: now.height,
-        };
-        let step = self
-            .memory
-            .step(wants_small(screen), now, window.is_maximized(), presets);
+        let step = self.memory.step(
+            wants_small(screen),
+            size_of(window),
+            window.is_maximized(),
+            presets,
+        );
+        let was_maximized = window.is_maximized();
+        self.unmaximised = None;
         let (size, maximize) = match step {
             Step::Keep => return,
             Step::Shrink(size) => {
                 window.set_maximized(false);
                 (size, false)
             }
-            Step::Grow { size, maximize } => (size, maximize),
+            Step::Grow { size, maximize } => {
+                let size = screen_size(ui).map_or(size, |screen| size.within(screen));
+                self.unmaximised = maximize.then_some(size);
+                (size, maximize)
+            }
         };
+        self.quiet_until = Some(Instant::now() + QUIET);
         let ticket = self.latest.get().wrapping_add(1);
         self.latest.set(ticket);
         settle(
@@ -172,9 +279,41 @@ impl Fitter {
             ticket,
             size,
             maximize,
+            was_maximized && places_itself(ui),
             0,
         );
     }
+}
+
+/// The window's size without its frame, in logical pixels.
+fn size_of(window: &slint::Window) -> Size {
+    let size = window.size().to_logical(window.scale_factor());
+    Size {
+        width: size.width,
+        height: size.height,
+    }
+}
+
+/// The size of the monitor the window is on, in logical pixels, if the window system says.
+fn screen_size(ui: &AppWindow) -> Option<Size> {
+    ui.window()
+        .with_winit_window(|w| {
+            let monitor = w.current_monitor().or_else(|| w.primary_monitor())?;
+            let size = monitor.size().to_logical::<f32>(monitor.scale_factor());
+            Some(Size {
+                width: size.width,
+                height: size.height,
+            })
+        })
+        .flatten()
+        .filter(|size| size.is_usable())
+}
+
+/// Whether the window system decides where windows go (Wayland); a program cannot ask or say where it is.
+fn places_itself(ui: &AppWindow) -> bool {
+    ui.window()
+        .with_winit_window(|w| w.outer_position().is_err())
+        .unwrap_or(false)
 }
 
 /// Sets the size once the window is ready for it.
@@ -183,12 +322,18 @@ impl Fitter {
 /// changes, and some systems refuse a size below the old minimum or while the window is still maximised.
 /// So the resize waits one turn of the event loop (after Slint's own update), and then, if the window
 /// system still reports the window as maximised, a few more short turns.
+///
+/// `pause` asks for one [`BREATH`] once the window is no longer maximised, before it is resized: a window
+/// system that places windows itself shrinks a window around its middle, but only if it saw it at its
+/// normal size first.
+#[allow(clippy::too_many_arguments)] // it calls itself again with everything it was given
 fn settle(
     ui: slint::Weak<AppWindow>,
     latest: Rc<Cell<u32>>,
     ticket: u32,
     size: Size,
     maximize: bool,
+    pause: bool,
     tries: u32,
 ) {
     let wait = if tries == 0 {
@@ -209,14 +354,29 @@ fn settle(
             .with_winit_window(winit::window::Window::is_maximized)
             .unwrap_or(false);
         if still_maximized && !maximize && tries < SETTLE_TRIES {
-            settle(ui, latest, ticket, size, maximize, tries + 1);
+            settle(ui, latest, ticket, size, maximize, pause, tries + 1);
+            return;
+        }
+        if pause {
+            Timer::single_shot(BREATH, move || {
+                settle(ui, latest, ticket, size, maximize, false, 0);
+            });
             return;
         }
         window.set_size(LogicalSize::new(size.width, size.height));
         // A window that grew or shrank from its top-left corner would sit off-centre. Before maximising, so
         // that "restore" later brings it back to the middle too.
         centre_with(&strong, Some(size));
-        if maximize {
+        if maximize && places_itself(&strong) {
+            // Let it see the normal size first, so that is what "restore" goes back to.
+            Timer::single_shot(BREATH, move || {
+                if latest.get() == ticket
+                    && let Some(ui) = ui.upgrade()
+                {
+                    ui.window().set_maximized(true);
+                }
+            });
+        } else if maximize {
             window.set_maximized(true);
         }
     });
@@ -488,6 +648,64 @@ mod tests {
                 maximize: false
             }
         );
+    }
+
+    #[test]
+    fn the_size_before_maximising_is_followed_while_the_window_is_open() {
+        let mut m = Memory::starting_small();
+        m.step(false, SMALL, false, PRESETS);
+        let screen = Size {
+            width: 1920.0,
+            height: 1080.0,
+        };
+        // The user resizes, then maximises, and only then locks: the window can no longer say how big it was.
+        m.note(BIG, false);
+        m.note(screen, true);
+        m.step(true, screen, true, PRESETS);
+        // The small unlock window's own size is not the user's choice.
+        m.note(SMALL, false);
+        assert_eq!(
+            m.step(false, SMALL, false, PRESETS),
+            Step::Grow {
+                size: BIG,
+                maximize: true
+            }
+        );
+    }
+
+    #[test]
+    fn the_last_runs_size_is_used_for_the_first_unlock() {
+        let mut m = Memory::restored(Some(BIG), true);
+        assert_eq!(
+            m.step(false, SMALL, false, PRESETS),
+            Step::Grow {
+                size: BIG,
+                maximize: true
+            }
+        );
+        // Nonsense from a damaged settings file is ignored.
+        let nothing = Size {
+            width: 0.0,
+            height: 0.0,
+        };
+        let mut m = Memory::restored(Some(nothing), false);
+        assert_eq!(
+            m.step(false, SMALL, false, PRESETS),
+            Step::Grow {
+                size: FULL,
+                maximize: false
+            }
+        );
+    }
+
+    #[test]
+    fn a_remembered_size_never_exceeds_the_monitor() {
+        let laptop = Size {
+            width: 1280.0,
+            height: 720.0,
+        };
+        assert_eq!(BIG.within(laptop), laptop);
+        assert_eq!(FULL.within(laptop), FULL);
     }
 
     #[test]

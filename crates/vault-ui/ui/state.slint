@@ -159,6 +159,8 @@ export global Gate {
     /// The chosen key file's name; empty when there is none.
     in property <string> keyfile-label;
     in property <string> error;
+    /// Why the vault is locked, when it was not the user who locked it. Not an error.
+    in property <string> notice;
 
     callback unlock(string /* password */);
     callback pick-recent(string /* path */);
@@ -203,6 +205,7 @@ export global Create {
     in property <[Choice]> csv-fields;
     in property <[CsvColumn]> csv-columns;
 
+    callback name-edited(string);
     callback password-edited(string);
     callback browse-location();
     callback choose-preset(int);
@@ -253,6 +256,14 @@ export global VaultUi {
     callback resize-column(string, int);
     callback reset-widths();
     in property <int> selected-count;
+    /// The row the keyboard is on (the one selected last), or -1. The list scrolls to keep it in view.
+    in property <int> cursor: -1;
+    /// The last attempt to save failed; the status bar then offers to try again.
+    in property <bool> save-failed;
+    /// "Search all entries", "Search in Work": what the search box looks through.
+    in property <string> search-hint;
+    /// The search found nothing in one group or tag, so it can be tried on every entry.
+    in property <bool> can-widen;
     in property <bool> in-bin;
 
     in property <bool> has-detail;
@@ -288,6 +299,15 @@ export global VaultUi {
     callback empty-bin();
     callback move-selected();
     callback add-group();
+    callback add-group-in(string /* nav id */);
+    callback rename-group(string /* nav id */);
+    callback delete-group(string /* nav id */);
+    callback save-now();
+    callback select-all();
+    callback jump(bool /* to the end */);
+    /// Enter in the search box.
+    callback search-accepted();
+    callback search-everywhere();
     callback open-url(string /* id */);
     callback lock();
     callback open-settings();
@@ -366,8 +386,9 @@ export global Prefs {
     in-out property <bool> open;
     in-out property <int> page: 0;
     in-out property <int> theme: 0;
-    in-out property <int> light-style: 0;
-    in-out property <int> dark-style: 0;
+    /// The chosen palette: an index into `Palettes`.
+    in-out property <int> palette: 0;
+    /// 0 the palette's own accent, or one of its colours (see `Theme.accent-index`).
     in-out property <int> accent: 0;
     in-out property <int> auto-lock-index: 2;
     in-out property <int> clipboard-index: 1;
@@ -403,6 +424,9 @@ export global ChangeMaster {
     in property <int> rating: -1;
     in property <string> rating-text;
     in property <string> keyfile-label;
+    /// Encryption strength: which of the options, or -1 to leave it as it is.
+    in-out property <int> preset: -1;
+    in property <[string]> preset-options;
     callback password-edited(string);
     callback choose-keyfile();
     callback clear-keyfile();

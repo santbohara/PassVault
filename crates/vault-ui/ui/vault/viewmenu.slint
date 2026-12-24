@@ -1,0 +1,47 @@
+import { RowDensity } from "../theme.slint";
+import { PvIconButton } from "../components/button.slint";
+import { MenuFrame, MenuLine, MenuTitle, MenuRule } from "../components/menu.slint";
+import { VaultUi } from "../state.slint";
+
+/// One thing to sort by. Choosing the one in use turns the order around.
+component SortLine inherits MenuLine {
+    in property <string> key;
+    tick: VaultUi.sort-key != root.key ? "off" : VaultUi.sort-descending ? "arrow-down" : "arrow-up";
+}
+
+/// A button that opens a small menu: what the list is sorted by, and how tight the rows are. In the table the
+/// column titles do the sorting. The choices are the program's to keep.
+export component ViewMenu inherits Rectangle {
+    in property <bool> sorting: true;
+    width: 32px;
+    height: 32px;
+    public function close() { menu.close(); }
+    PvIconButton {
+        size: 32px;
+        icon: root.sorting ? "sort" : "list";
+        icon-size: 16px;
+        label: root.sorting ? "Sort and row density" : "Row density";
+        clicked => { menu.show(); }
+    }
+
+    menu := PopupWindow {
+        // Right edges line up with the button, and the menu opens just below it.
+        x: root.width - self.width;
+        y: root.height + 4px;
+        width: 190px;
+        close-policy: close-on-click-outside;
+        MenuFrame {
+            if root.sorting: MenuTitle { text: "Sort by"; }
+            if root.sorting: SortLine { text: "Title"; key: "title"; chosen => { VaultUi.sort-by(self.key); menu.close(); } }
+            if root.sorting: SortLine { text: "Username"; key: "username"; chosen => { VaultUi.sort-by(self.key); menu.close(); } }
+            if root.sorting: SortLine { text: "Date modified"; key: "modified"; chosen => { VaultUi.sort-by(self.key); menu.close(); } }
+            if root.sorting: SortLine { text: "Date created"; key: "created"; chosen => { VaultUi.sort-by(self.key); menu.close(); } }
+            if root.sorting: SortLine { text: "Expiry date"; key: "expires"; chosen => { VaultUi.sort-by(self.key); menu.close(); } }
+            if root.sorting: MenuRule { }
+            MenuTitle { text: "Row density"; }
+            MenuLine { text: "Default"; tick: RowDensity.mode == 0 ? "check" : "off"; chosen => { VaultUi.density-picked(0); menu.close(); } }
+            MenuLine { text: "Comfortable"; tick: RowDensity.mode == 1 ? "check" : "off"; chosen => { VaultUi.density-picked(1); menu.close(); } }
+            MenuLine { text: "Compact"; tick: RowDensity.mode == 2 ? "check" : "off"; chosen => { VaultUi.density-picked(2); menu.close(); } }
+        }
+    }
+}

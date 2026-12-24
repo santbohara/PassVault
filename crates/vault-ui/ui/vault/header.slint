@@ -1,8 +1,7 @@
 import { Theme } from "../theme.slint";
-import { Icon } from "../icons.slint";
 import { PvButton, PvIconButton } from "../components/button.slint";
 import { PvField } from "../components/field.slint";
-import { PvKey, VRule } from "../components/controls.slint";
+import { PvKey } from "../components/controls.slint";
 import { VaultUi, ViewMode } from "../state.slint";
 
 export component VaultHeader inherits Rectangle {
@@ -10,17 +9,21 @@ export component VaultHeader inherits Rectangle {
     in property <bool> sidebar-shown: true;
     /// The handle for the sidebar was pressed.
     callback toggle-sidebar;
+    /// Down in the search box: on to the results.
+    callback leave-search;
     height: 56px;
     background: Theme.surface;
+    // In a small window the search box needs the room more than the words on the buttons do.
+    private property <bool> narrow: root.width < 900px;
     public function focus-search() { search.focus-field(); search.select-field(); }
 
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
-        spacing: 10px;
+        spacing: 8px;
         // The vault. Its width matches the sidebar below it, so the search box starts where the list starts.
         HorizontalLayout {
-            width: 212px;
+            width: root.narrow ? 150px : 212px;
             spacing: 10px;
             VerticalLayout {
                 alignment: center;
@@ -35,59 +38,64 @@ export component VaultHeader inherits Rectangle {
             }
             VerticalLayout {
                 alignment: center;
-                Rectangle {
-                    width: 30px;
-                    height: 30px;
-                    border-radius: 9px;
-                    background: Theme.accent;
-                    Icon { name: "shield-check"; size: 16px; color: Theme.accent-fg; x: 7px; y: 7px; }
-                }
-            }
-            VerticalLayout {
-                alignment: center;
-                Text { text: VaultUi.name; font-size: 14px; font-weight: 600; color: Theme.text; overflow: elide; }
+                spacing: 1px;
+                Text { text: VaultUi.name; font-size: 14px; font-weight: 650; color: Theme.text; overflow: elide; }
                 Text { text: VaultUi.file-label; font-size: 11px; color: Theme.muted; overflow: elide; }
             }
         }
         // Search
         VerticalLayout {
             alignment: center;
-            horizontal-stretch: 1;
+            horizontal-stretch: 1000;
             search := PvField {
-                max-width: 460px;
-                height: 38px;
+                max-width: 480px;
                 icon: "search";
-                placeholder: "Search entries, tags, URLs…";
+                placeholder: VaultUi.search-hint != "" ? VaultUi.search-hint : "Search";
                 text <=> VaultUi.query;
                 edited(text) => { VaultUi.query-edited(text); }
+                accepted => { VaultUi.search-accepted(); root.leave-search(); }
                 takes-escape: VaultUi.query != "";
-                escaped => { VaultUi.query = ""; VaultUi.query-edited(""); }
-                VerticalLayout { alignment: center; PvKey { text: "Ctrl F"; } }
+                escaped => { root.clear-search(); }
+                if VaultUi.query == "" && !root.narrow && !search.has-focus: VerticalLayout {
+                    alignment: center;
+                    padding-right: 4px;
+                    PvKey { text: "Ctrl F"; }
+                }
+                if VaultUi.query != "": VerticalLayout {
+                    alignment: center;
+                    PvIconButton { icon: "close"; label: "Clear the search"; size: 28px; icon-size: 14px; clicked => { root.clear-search(); search.focus-field(); } }
+                }
             }
         }
+        // What the search box does not take on a wide screen stays empty, instead of widening the buttons.
+        Rectangle { min-width: root.narrow ? 0px : 8px; horizontal-stretch: 1; }
         // List / table switch
         VerticalLayout {
             alignment: center;
             Rectangle {
-                width: 82px;
-                height: 38px;
+                width: 74px;
+                height: Theme.control;
                 border-radius: Theme.radius;
-                background: Theme.line;
+                background: Theme.hover;
                 HorizontalLayout {
                     padding: 3px;
-                    spacing: 3px;
+                    spacing: 2px;
                     PvIconButton {
-                        size: 32px;
+                        size: 30px;
+                        width: 33px;
+                        border-radius: 6px;
                         icon: "view-list";
-                        label: "Card list view";
+                        label: "List";
                         icon-size: 16px;
                         active: VaultUi.view == ViewMode.list;
                         clicked => { VaultUi.view-picked(ViewMode.list); }
                     }
                     PvIconButton {
-                        size: 32px;
+                        size: 30px;
+                        width: 33px;
+                        border-radius: 6px;
                         icon: "view-table";
-                        label: "Table view";
+                        label: "Table";
                         icon-size: 16px;
                         active: VaultUi.view == ViewMode.table;
                         clicked => { VaultUi.view-picked(ViewMode.table); }
@@ -95,24 +103,30 @@ export component VaultHeader inherits Rectangle {
                 }
             }
         }
-        Rectangle { horizontal-stretch: 0.2; }
-        VerticalLayout {
-            alignment: center;
-            PvIconButton { icon: "dice"; label: "Password generator (Ctrl G)"; clicked => { VaultUi.open-generator(); } }
+        HorizontalLayout {
+            spacing: 2px;
+            VerticalLayout {
+                alignment: center;
+                PvIconButton { icon: "dice"; label: "Password generator (Ctrl G)"; clicked => { VaultUi.open-generator(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                PvIconButton { icon: "sliders"; label: "Settings (Ctrl ,)"; clicked => { VaultUi.open-settings(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                PvIconButton { icon: "lock"; label: "Lock (Ctrl L)"; clicked => { VaultUi.lock(); } }
+            }
         }
         VerticalLayout {
             alignment: center;
-            PvIconButton { icon: "sliders"; label: "Settings (Ctrl ,)"; clicked => { VaultUi.open-settings(); } }
-        }
-        VRule { }
-        VerticalLayout {
-            alignment: center;
-            PvButton { text: "Lock"; icon: "lock"; clicked => { VaultUi.lock(); } }
-        }
-        VerticalLayout {
-            alignment: center;
-            PvButton { text: "New entry"; icon: "plus"; kind: "primary"; pad: 16px; clicked => { VaultUi.new-entry(); } }
+            PvButton { text: "New entry"; icon: "plus"; kind: "primary"; pad: root.narrow ? 12px : 16px; clicked => { VaultUi.new-entry(); } }
         }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+
+    function clear-search() {
+        VaultUi.query = "";
+        VaultUi.query-edited("");
+    }
 }

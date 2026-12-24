@@ -1,16 +1,20 @@
-import { ScrollView } from "std-widgets.slint";
 import { Theme, RowDensity } from "../theme.slint";
+import { Palettes, Scheme } from "../palettes.slint";
 import { Icon } from "../icons.slint";
 import { PvButton } from "../components/button.slint";
-import { PvField } from "../components/field.slint";
-import { PvSegmented, PvSwitch, PvKey, StrengthBar, HRule, VRule } from "../components/controls.slint";
-import { PvModal } from "../components/overlay.slint";
+import { PvField, PvPasswordField } from "../components/field.slint";
+import { PvScroll } from "../components/scroll.slint";
+import { PvSegmented, PvSwitch, PvSwatches, PvKey, StrengthLine, Banner, FieldLabel, Hint, HRule, VRule } from "../components/controls.slint";
+import { PvModal, PvFooter } from "../components/overlay.slint";
+import { FileRow } from "create.slint";
 import { Prefs, ChangeMaster, VaultUi } from "../state.slint";
 
 /// One setting with its control at the right.
 component SettingRow inherits Rectangle {
     in property <string> title;
     in property <string> description;
+    /// The first one on a page has no line above it.
+    in property <bool> first: false;
     height: body.preferred-height;
     body := VerticalLayout {
         padding-top: 14px;
@@ -19,180 +23,297 @@ component SettingRow inherits Rectangle {
             spacing: 16px;
             VerticalLayout {
                 horizontal-stretch: 1;
-                spacing: 2px;
+                alignment: center;
+                spacing: 3px;
                 Text { text: root.title; font-size: 13px; font-weight: 600; color: Theme.text; wrap: word-wrap; }
-                if root.description != "": Text { text: root.description; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+                if root.description != "": Hint { text: root.description; }
             }
             VerticalLayout { alignment: center; horizontal-stretch: 0; @children }
         }
     }
-    HRule { y: parent.height - 1px; }
+    HRule { y: 0; visible: !root.first; }
 }
 
 /// One setting whose control (a row of choices) sits below the explanation.
 component StackedRow inherits Rectangle {
     in property <string> title;
     in property <string> description;
+    in property <bool> first: false;
     height: body.preferred-height;
     body := VerticalLayout {
         padding-top: 14px;
         padding-bottom: 14px;
         spacing: 10px;
         VerticalLayout {
-            spacing: 2px;
+            spacing: 3px;
             Text { text: root.title; font-size: 13px; font-weight: 600; color: Theme.text; wrap: word-wrap; }
-            if root.description != "": Text { text: root.description; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+            if root.description != "": Hint { text: root.description; }
         }
         HorizontalLayout { alignment: start; @children }
     }
-    HRule { y: parent.height - 1px; }
+    HRule { y: 0; visible: !root.first; }
 }
 
 /// One keyboard shortcut: what it does, and the keys.
 component ShortcutRow inherits Rectangle {
     in property <string> keys;
     in property <string> text;
-    height: 34px;
+    height: 32px;
     HorizontalLayout {
         spacing: 12px;
         Text { text: root.text; font-size: 13px; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 0;
-            PvKey { text: root.keys; height: 24px; min-width: 28px; }
+            PvKey { text: root.keys; height: 22px; min-width: 28px; }
         }
     }
-    HRule { y: parent.height - 1px; }
 }
 
-component GroupTitle inherits Text {
-    font-size: 12px;
-    font-weight: 700;
-    color: Theme.muted;
+component GroupTitle inherits Rectangle {
+    in property <string> text;
+    height: 34px;
+    Text { x: 0; y: parent.height - self.height - 6px; text: root.text; font-size: 12px; font-weight: 600; color: Theme.muted; }
 }
 
 component NavButton inherits Rectangle {
     in property <string> text;
     in property <string> icon;
-    in property <bool> active;
-    callback clicked;
-    height: 36px;
-    border-radius: 8px;
+    in property <int> page;
+    private property <bool> active: Prefs.page == root.page;
+    height: 34px;
+    border-radius: Theme.radius;
+    border-width: fs.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
     background: root.active ? Theme.accent-soft : ta.has-hover ? Theme.hover : transparent;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-action-default => { Prefs.page = root.page; }
     HorizontalLayout {
         padding-left: 10px;
         spacing: 10px;
         Icon { name: root.icon; size: 16px; color: root.active ? Theme.accent-text : Theme.muted; y: (parent.height - self.height) / 2; }
         Text { text: root.text; font-size: 13px; font-weight: root.active ? 600 : 500; color: root.active ? Theme.accent-text : Theme.text; vertical-alignment: center; }
     }
-    ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { Prefs.page = root.page; return accept; }
+            return reject;
+        }
+    }
+    ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Prefs.page = root.page; } }
+}
+
+/// A palette to choose: a small page in its colours, with the colours themselves in a row.
+component PaletteCard inherits Rectangle {
+    in property <string> name;
+    in property <Scheme> look;
+    in property <bool> current;
+    callback chosen;
+    height: 108px;
+    accessible-role: radio-button;
+    accessible-label: root.name;
+    accessible-checked: root.current;
+    accessible-action-default => { root.chosen(); }
+    // The ring sits around the card, so it can be seen whatever colours the card has.
+    border-radius: 14px;
+    border-width: root.current || fs.has-focus ? 2px : 0px;
+    border-color: fs.has-focus && !root.current ? Theme.text : Theme.accent;
+
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: ta.has-hover ? Theme.muted : root.look.line;
+        background: root.look.surface;
+        Text {
+            x: 12px;
+            y: 10px;
+            width: parent.width - 44px;
+            text: root.name;
+            font-size: 13px;
+            font-weight: 650;
+            color: root.look.text;
+            overflow: elide;
+        }
+        Text {
+            x: 12px;
+            y: 32px;
+            width: parent.width - 20px;
+            text: "alex@example.com";
+            font-size: 11px;
+            font-family: Theme.font-mono;
+            color: root.look.muted;
+            overflow: elide;
+        }
+        Text {
+            x: 12px;
+            y: 47px;
+            text: "••••••••••••";
+            font-size: 11px;
+            font-family: Theme.font-mono;
+            color: root.look.ink[root.look.own];
+        }
+        for colour[i] in root.look.swatches: Rectangle {
+            private property <length> step: (parent.width - 24px + 4px) / 6;
+            x: 12px + i * self.step;
+            y: parent.height - self.height - 11px;
+            width: self.step - 4px;
+            height: 13px;
+            border-radius: 4px;
+            background: colour;
+        }
+        if root.current: Rectangle {
+            x: parent.width - self.width - 9px;
+            y: 9px;
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            background: Theme.accent;
+            Icon { name: "check"; size: 12px; color: Theme.accent-fg; x: 3px; y: 3px; }
+        }
+    }
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { root.chosen(); return accept; }
+            return reject;
+        }
+    }
+    ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.chosen(); } }
+}
+
+/// The palettes in rows of three. The first two rows are always there; a button shows the rest.
+component PalettePicker inherits VerticalLayout {
+    private property <bool> all: Prefs.palette >= 6;
+    private property <int> shown: root.all ? Palettes.names.length : 6;
+    private property <length> card-width: (root.width - 2 * 8px) / 3;
+    padding-top: 14px;
+    padding-bottom: 14px;
+    spacing: 10px;
+    HorizontalLayout {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+            Text { text: "Palette"; font-size: 13px; font-weight: 600; color: Theme.text; }
+            Hint { text: Theme.dark ? "Shown in their dark colours. Each has a light side too." : "Shown in their light colours. Each has a dark side too."; }
+        }
+        VerticalLayout {
+            alignment: center;
+            PvButton {
+                text: root.all ? "Show fewer" : "Show all palettes";
+                icon: root.all ? "chevron-up" : "chevron-down";
+                height: 32px;
+                pad: 12px;
+                clicked => { root.all = !root.all; }
+            }
+        }
+    }
+    Rectangle {
+        height: Math.ceil(root.shown / 3) * 116px - 8px;
+        for name[i] in Palettes.names: Rectangle {
+            x: Math.mod(i, 3) * (root.card-width + 8px);
+            y: Math.floor(i / 3) * 116px;
+            width: root.card-width;
+            height: 108px;
+            if i < root.shown: PaletteCard {
+                name: name;
+                look: Theme.dark ? Palettes.dark[i] : Palettes.light[i];
+                current: i == Prefs.palette;
+                chosen => { Prefs.palette = i; Prefs.changed(); }
+            }
+        }
+    }
 }
 
 export component SettingsDialog inherits PvModal {
     heading: "Settings";
-    card-width: 780px;
-    card-height: 620px;
+    card-width: 800px;
+    card-height: 640px;
     dismissed => { Prefs.close(); }
+    /// The accent choices in the order of the palette's colours (green, blue, orange, violet, pink, neutral).
+    private property <[int]> accent-codes: [6, 1, 4, 2, 3, 5];
 
     Rectangle {
       vertical-stretch: 1;
+      HRule { y: 0; }
       HorizontalLayout {
         // Pages
         Rectangle {
-            width: 200px;
+            width: 196px;
             background: Theme.bg;
             VerticalLayout {
                 padding: 10px;
                 spacing: 2px;
-                NavButton { text: "Appearance"; icon: "sun"; active: Prefs.page == 0; clicked => { Prefs.page = 0; } }
-                NavButton { text: "Security"; icon: "shield"; active: Prefs.page == 1; clicked => { Prefs.page = 1; } }
-                NavButton { text: "Window and tray"; icon: "tray"; active: Prefs.page == 2; clicked => { Prefs.page = 2; } }
-                NavButton { text: "Keyboard shortcuts"; icon: "key"; active: Prefs.page == 3; clicked => { Prefs.page = 3; } }
-                NavButton { text: "About"; icon: "info"; active: Prefs.page == 4; clicked => { Prefs.page = 4; } }
+                NavButton { text: "Appearance"; icon: "sun"; page: 0; }
+                NavButton { text: "Security"; icon: "shield"; page: 1; }
+                NavButton { text: "Window and tray"; icon: "monitor"; page: 2; }
+                NavButton { text: "Keyboard shortcuts"; icon: "key"; page: 3; }
+                NavButton { text: "About"; icon: "info"; page: 4; }
                 // Without a flexible item the column's maximum height is its content, which caps the whole row.
                 Rectangle { vertical-stretch: 1; }
             }
             VRule { x: parent.width - 1px; }
         }
-        ScrollView {
+        // Every page starts at its top.
+        for page in [Prefs.page]: PvScroll {
             horizontal-stretch: 1;
             VerticalLayout {
                 padding-left: 24px;
                 padding-right: 24px;
-                padding-top: 6px;
+                padding-top: 4px;
                 padding-bottom: 16px;
 
-                if Prefs.page == 0: VerticalLayout {
+                if page == 0: VerticalLayout {
                     alignment: start;
                     SettingRow {
+                        first: true;
                         title: "Colour mode";
                         description: "System follows your operating system.";
                         PvSegmented {
-                            width: 270px;
+                            width: 250px;
                             options: ["System", "Light", "Dark"];
                             current: Prefs.theme;
                             selected(i) => { Prefs.theme = i; Prefs.changed(); }
                         }
                     }
-                    StackedRow {
-                        title: "Light style";
-                        description: "Used whenever the light colours are showing.";
-                        PvSegmented {
-                            options: ["Default", "Soft", "High contrast"];
-                            current: Prefs.light-style;
-                            selected(i) => { Prefs.light-style = i; Prefs.changed(); }
-                        }
-                    }
-                    StackedRow {
-                        title: "Dark style";
-                        description: "Used whenever the dark colours are showing.";
-                        PvSegmented {
-                            options: ["Default", "Dimmed", "Midnight", "High contrast"];
-                            current: Prefs.dark-style;
-                            selected(i) => { Prefs.dark-style = i; Prefs.changed(); }
-                        }
-                    }
-                    StackedRow {
+                    HRule { }
+                    PalettePicker { }
+                    SettingRow {
                         title: "Accent colour";
-                        description: ["Teal", "Blue", "Violet", "Pink", "Orange", "Graphite"][Math.clamp(Prefs.accent, 0, 5)];
-                        HorizontalLayout {
-                            spacing: 10px;
-                            for colour[i] in Theme.accent-swatches: Rectangle {
-                                width: 32px;
-                                height: 32px;
-                                border-radius: 16px;
-                                background: colour;
-                                border-width: i == Prefs.accent ? 3px : 0px;
-                                border-color: Theme.text;
-                                accessible-role: radio-button;
-                                accessible-label: ["Teal", "Blue", "Violet", "Pink", "Orange", "Graphite"][i];
-                                TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Prefs.accent = i; Prefs.changed(); } }
+                        description: "Every palette brings its own.";
+                        PvSwatches {
+                            names: ["Green", "Blue", "Orange", "Violet", "Pink", "Neutral"];
+                            current: Theme.accent-hue;
+                            // The palette's own accent is stored as "its own", so it changes with the palette.
+                            picked(i) => {
+                                Prefs.accent = i == (Theme.dark ? Palettes.dark[Prefs.palette].own : Palettes.light[Prefs.palette].own) ? 0 : root.accent-codes[i];
+                                Prefs.changed();
                             }
                         }
                     }
-                    StackedRow {
-                        title: "List density";
-                        description: "How much room each entry takes in the list and the table. Also in the menu at the top of the list.";
+                    SettingRow {
+                        title: "Row density";
+                        description: "How much room each entry takes.";
                         PvSegmented {
                             options: ["Default", "Comfortable", "Compact"];
                             current: RowDensity.mode;
                             selected(i) => { VaultUi.density-picked(i); }
                         }
                     }
-                    Text {
-                        text: "Changes apply straight away. Text size arrives in a later version.";
-                        font-size: 12px;
-                        color: Theme.muted;
-                        wrap: word-wrap;
-                    }
                 }
 
-                if Prefs.page == 1: VerticalLayout {
+                if page == 1: VerticalLayout {
                     alignment: start;
                     StackedRow {
+                        first: true;
                         title: "Lock after being idle";
-                        description: "The vault locks, and the clipboard is cleared, after this long without keyboard or mouse use.";
-                                        PvSegmented {
+                        description: "After this long without keyboard or mouse use, the vault locks and the clipboard is cleared.";
+                        PvSegmented {
                             options: Prefs.auto-lock-options;
                             current: Prefs.auto-lock-index;
                             selected(i) => { Prefs.auto-lock-index = i; Prefs.changed(); }
@@ -200,13 +321,13 @@ export component SettingsDialog inherits PvModal {
                     }
                     SettingRow {
                         title: "Lock when minimised";
-                        description: "Locks as soon as the window is minimised." + (Prefs.minimize-lock-note != "" ? "\n" + Prefs.minimize-lock-note : "");
-                        PvSwitch { checked <=> Prefs.lock-on-minimize; label: "Lock when minimised"; toggled => { Prefs.changed(); } }
+                        description: Prefs.minimize-lock-note != "" ? Prefs.minimize-lock-note : "Locks as soon as the window is minimised.";
+                        PvSwitch { checked: Prefs.lock-on-minimize; label: "Lock when minimised"; toggled(on) => { Prefs.lock-on-minimize = on; Prefs.changed(); } }
                     }
                     StackedRow {
                         title: "Clear copied passwords after";
-                        description: "Only if the clipboard still holds what PassVault copied; anything you copied since is left alone.";
-                                        PvSegmented {
+                        description: "Anything you copied from somewhere else since then is left alone.";
+                        PvSegmented {
                             options: Prefs.clipboard-options;
                             current: Prefs.clipboard-index;
                             selected(i) => { Prefs.clipboard-index = i; Prefs.changed(); }
@@ -214,200 +335,193 @@ export component SettingsDialog inherits PvModal {
                     }
                     if Prefs.vault-open: StackedRow {
                         title: "Keep deleted entries for";
-                        description: "Entries in the Recycle bin are erased for good after this many days.";
-                                        PvSegmented {
+                        description: "After that they are erased from the Recycle bin for good. This is kept in the vault.";
+                        PvSegmented {
                             options: Prefs.bin-days-options;
                             current: Prefs.bin-days-index;
                             selected(i) => { Prefs.bin-days-index = i; Prefs.changed(); }
                         }
                     }
                     if Prefs.vault-open: SettingRow {
-                        title: "Master password and key file";
-                        description: "Re-encrypts the vault with new keys. Anyone with an old copy of the file can still open that copy with the old password.";
-                        PvButton { text: "Change…"; icon: "key"; clicked => { Prefs.change-master(); } }
+                        title: "Master password, key file and encryption strength";
+                        description: "Older copies of the vault file still open with the old password.";
+                        PvButton { text: "Change…"; clicked => { Prefs.change-master(); } }
                     }
                 }
 
-                if Prefs.page == 2: VerticalLayout {
+                if page == 2: VerticalLayout {
                     alignment: start;
                     SettingRow {
+                        first: true;
                         title: "Start PassVault when I sign in";
                         description: Prefs.autostart-available
-                            ? "Opens PassVault each time you log in to this computer. Add \"Start minimised\" below to keep it in the tray, locked."
+                            ? "It starts locked."
                             : "Not available in portable mode, or on this system.";
-                        PvSwitch { checked <=> Prefs.start-at-login; enabled: Prefs.autostart-available; label: "Start when I sign in"; toggled => { Prefs.changed(); } }
+                        PvSwitch { checked: Prefs.start-at-login; enabled: Prefs.autostart-available; label: "Start when I sign in"; toggled(on) => { Prefs.start-at-login = on; Prefs.changed(); } }
                     }
                     SettingRow {
                         title: "Show an icon in the system tray";
                         description: "Needed for the options below. On GNOME, tray icons need the AppIndicator extension.";
-                        PvSwitch { checked <=> Prefs.tray-icon; label: "Tray icon"; toggled => { Prefs.changed(); } }
+                        PvSwitch { checked: Prefs.tray-icon; label: "Tray icon"; toggled(on) => { Prefs.tray-icon = on; Prefs.changed(); } }
                     }
                     SettingRow {
                         title: "Minimise to the tray";
                         description: "Minimising hides the window instead of leaving it in the task bar.";
-                        PvSwitch { checked <=> Prefs.minimize-to-tray; enabled: Prefs.tray-icon; label: "Minimise to tray"; toggled => { Prefs.changed(); } }
+                        PvSwitch { checked: Prefs.minimize-to-tray; enabled: Prefs.tray-icon; label: "Minimise to tray"; toggled(on) => { Prefs.minimize-to-tray = on; Prefs.changed(); } }
                     }
                     SettingRow {
-                        title: "Closing the window keeps PassVault in the tray";
-                        description: "Use Quit from the tray menu to exit.";
-                        PvSwitch { checked <=> Prefs.close-to-tray; enabled: Prefs.tray-icon; label: "Close to tray"; toggled => { Prefs.changed(); } }
+                        title: "Keep running when the window is closed";
+                        description: "Use Quit in the tray menu to end PassVault.";
+                        PvSwitch { checked: Prefs.close-to-tray; enabled: Prefs.tray-icon; label: "Close to tray"; toggled(on) => { Prefs.close-to-tray = on; Prefs.changed(); } }
                     }
                     SettingRow {
                         title: "Start minimised";
-                        description: "Starts in the tray, locked.";
-                        PvSwitch { checked <=> Prefs.start-minimized; enabled: Prefs.tray-icon; label: "Start minimised"; toggled => { Prefs.changed(); } }
+                        description: "Starts in the tray, without a window.";
+                        PvSwitch { checked: Prefs.start-minimized; enabled: Prefs.tray-icon; label: "Start minimised"; toggled(on) => { Prefs.start-minimized = on; Prefs.changed(); } }
                     }
                 }
 
-                if Prefs.page == 3: VerticalLayout {
+                if page == 3: VerticalLayout {
                     alignment: start;
-                    spacing: 4px;
-                    padding-top: 10px;
-                    Text {
-                        text: "On macOS, Ctrl is Cmd. Single-key shortcuts such as Enter, Space and Delete are ignored while you are typing in a text box.";
-                        font-size: 12px;
-                        color: Theme.muted;
-                        wrap: word-wrap;
-                    }
-                    Rectangle { height: 8px; }
-                    GroupTitle { text: "ENTRIES"; }
+                    GroupTitle { text: "Entries"; }
                     ShortcutRow { text: "New entry"; keys: "Ctrl N"; }
                     ShortcutRow { text: "Search"; keys: "Ctrl F"; }
                     ShortcutRow { text: "Edit the selected entry"; keys: "Enter"; }
                     ShortcutRow { text: "Move the selection"; keys: "↑  ↓"; }
+                    ShortcutRow { text: "First or last entry"; keys: "Home  End"; }
+                    ShortcutRow { text: "Select all"; keys: "Ctrl A"; }
                     ShortcutRow { text: "Show or hide the password"; keys: "Space"; }
                     ShortcutRow { text: "Move to the Recycle bin"; keys: "Delete"; }
-                    ShortcutRow { text: "Clear a selection of several entries"; keys: "Esc"; }
-                    Rectangle { height: 8px; }
-                    GroupTitle { text: "COPY"; }
+                    GroupTitle { text: "Copy"; }
                     ShortcutRow { text: "Copy the username"; keys: "Ctrl B"; }
                     ShortcutRow { text: "Copy the password"; keys: "Ctrl C"; }
                     ShortcutRow { text: "Copy the one-time code"; keys: "Ctrl T"; }
                     ShortcutRow { text: "Copy the address"; keys: "Ctrl U"; }
-                    Rectangle { height: 8px; }
-                    GroupTitle { text: "VAULT AND WINDOW"; }
+                    GroupTitle { text: "Vault and window"; }
                     ShortcutRow { text: "Lock the vault"; keys: "Ctrl L"; }
-                    ShortcutRow { text: "Lock and minimize"; keys: "Esc"; }
+                    ShortcutRow { text: "Lock and minimise"; keys: "Esc"; }
                     ShortcutRow { text: "Password generator"; keys: "Ctrl G"; }
                     ShortcutRow { text: "Settings"; keys: "Ctrl ,"; }
-                    Rectangle { height: 8px; }
-                    GroupTitle { text: "DIALOGS"; }
+                    GroupTitle { text: "Dialogs"; }
                     ShortcutRow { text: "Save the entry you are editing"; keys: "Ctrl Enter"; }
-                    ShortcutRow { text: "Close or cancel a dialog"; keys: "Esc"; }
-                    ShortcutRow { text: "Unlock, or confirm a password box"; keys: "Enter"; }
+                    ShortcutRow { text: "Close or cancel"; keys: "Esc"; }
+                    Rectangle { height: 10px; }
+                    Hint { text: "On macOS, Ctrl is Cmd. Enter, Space and Delete do nothing to entries while you are typing in a text box."; }
                 }
 
-                if Prefs.page == 4: VerticalLayout {
+                if page == 4: VerticalLayout {
                     alignment: start;
-                    spacing: 12px;
-                    padding-top: 12px;
-                    Text { text: "PassVault " + Prefs.version; font-size: 18px; font-weight: 700; color: Theme.text; }
+                    spacing: 14px;
+                    padding-top: 14px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Rectangle {
+                            width: 44px;
+                            height: 44px;
+                            border-radius: 12px;
+                            background: Theme.accent;
+                            Icon { name: "shield-check"; size: 22px; color: Theme.accent-fg; x: 11px; y: 11px; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            Text { text: "PassVault"; font-size: 17px; font-weight: 700; color: Theme.text; }
+                            Text { text: "Version " + Prefs.version; font-size: 12px; color: Theme.muted; }
+                        }
+                    }
                     Text {
                         text: "A password manager that works only on your computer. Your vault is one encrypted file; there are no accounts, no sync and no cloud.";
                         font-size: 13px;
                         color: Theme.text;
                         wrap: word-wrap;
                     }
-                    Rectangle {
-                        border-radius: Theme.radius;
-                        background: Theme.accent-soft;
-                        height: privacy.preferred-height + 28px;
-                        privacy := Text {
-                            x: 14px;
-                            y: 14px;
-                            width: parent.width - 28px;
-                            text: "PassVault never connects to the internet. It has no update checker, telemetry, crash reporting or favicon fetching. The only connections it makes are local ones, to your desktop's own services (windowing, clipboard, tray).";
-                            font-size: 12px;
-                            color: Theme.accent-text;
-                            wrap: word-wrap;
-                        }
+                    Banner {
+                        icon: "shield-check";
+                        text: "PassVault never connects to the internet. It has no update checker, telemetry, crash reporting or favicon fetching. It only talks to your own desktop: windows, clipboard and tray.";
                     }
-                    Text { text: Prefs.portable-note; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
-                    Text { text: "Settings file: " + Prefs.settings-path; font-size: 11px; font-family: Theme.font-mono; color: Theme.muted; wrap: word-wrap; }
-                    Text { text: "Licence: GPL-3.0. Fonts: Inter and JetBrains Mono (SIL Open Font License)."; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+                    Hint { text: Prefs.portable-note; }
+                    Hint { text: "Settings file: " + Prefs.settings-path; }
+                    Hint { text: "Licence: GPL-3.0. Fonts: Inter and JetBrains Mono (SIL Open Font License)."; }
                 }
             }
         }
       }
     }
-    Rectangle {
-        height: 60px;
-        background: Theme.raised;
-        HRule { y: 0; }
-        HorizontalLayout {
-            padding-left: 24px;
-            padding-right: 24px;
-            Rectangle { horizontal-stretch: 1; }
-            VerticalLayout { alignment: center; PvButton { text: "Done"; kind: "primary"; pad: 22px; clicked => { Prefs.close(); } } }
-        }
+    PvFooter {
+        note: "Changes apply straight away.";
+        VerticalLayout { alignment: center; PvButton { text: "Done"; kind: "primary"; pad: 22px; clicked => { Prefs.close(); } } }
     }
 }
 
 export component ChangeMasterDialog inherits PvModal {
     heading: "Change master password";
-    card-width: 520px;
+    card-width: 480px;
     dismissed => { ChangeMaster.close(); }
     private property <string> current;
     private property <string> new-password;
     private property <string> confirmation;
-    init => { current-field.focus-field(); }
+    private property <bool> reveal;
+    opened => { current-field.focus-field(); }
 
-    VerticalLayout {
-        padding: 24px;
-        spacing: 12px;
-        Text { text: "Current master password"; font-size: 12px; font-weight: 600; color: Theme.text; }
-        current-field := PvField { text <=> root.current; password: true; icon: "lock"; }
-        Text { text: "New master password"; font-size: 12px; font-weight: 600; color: Theme.text; }
-        PvField {
-            text <=> root.new-password;
-            password: true;
-            icon: "lock";
-            edited(text) => { ChangeMaster.password-edited(text); }
-        }
-        HorizontalLayout {
-            spacing: 10px;
-            StrengthBar { rating: ChangeMaster.rating; width: 110px; y: 4px; }
-            Text { text: ChangeMaster.rating-text; font-size: 12px; color: ChangeMaster.rating >= 0 ? Theme.strength-color(ChangeMaster.rating) : Theme.muted; vertical-alignment: center; }
-        }
-        Text { text: "Confirm new master password"; font-size: 12px; font-weight: 600; color: Theme.text; }
-        PvField { text <=> root.confirmation; password: true; icon: "lock"; accepted => { ChangeMaster.submit(root.current, root.new-password, root.confirmation); } }
-        Rectangle {
-            height: 52px;
-            border-radius: Theme.radius;
-            border-width: 1px;
-            border-color: Theme.line;
-            background: Theme.surface;
-            HorizontalLayout {
-                padding-left: 14px;
-                padding-right: 8px;
-                spacing: 10px;
-                Icon { name: "key"; size: 18px; color: Theme.muted; y: (parent.height - self.height) / 2; }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    spacing: 1px;
-                    Text { text: "Key file"; font-size: 13px; font-weight: 600; color: Theme.text; }
-                    Text { text: ChangeMaster.keyfile-label; font-size: 11px; color: Theme.muted; overflow: elide; }
-                }
-                VerticalLayout { alignment: center; PvButton { text: "Choose…"; kind: "ghost"; height: 32px; clicked => { ChangeMaster.choose-keyfile(); } } }
-                VerticalLayout { alignment: center; PvButton { text: "Generate…"; kind: "ghost"; height: 32px; clicked => { ChangeMaster.generate-keyfile(); } } }
-                VerticalLayout { alignment: center; PvButton { text: "None"; kind: "ghost"; height: 32px; clicked => { ChangeMaster.clear-keyfile(); } } }
+    PvScroll {
+        height: min(form.preferred-height, root.height - 32px - 54px - 60px);
+        form := VerticalLayout {
+            padding: 24px;
+            padding-top: 4px;
+            spacing: 16px;
+            VerticalLayout {
+                spacing: 6px;
+                FieldLabel { text: "Current master password"; }
+                current-field := PvPasswordField { text <=> root.current; label: "Current master password"; }
             }
+            VerticalLayout {
+                spacing: 6px;
+                FieldLabel { text: "New master password"; }
+                PvPasswordField {
+                    text <=> root.new-password;
+                    shown <=> root.reveal;
+                    placeholder: "A long passphrase is best";
+                    edited(text) => { ChangeMaster.password-edited(text); }
+                }
+                StrengthLine { rating: ChangeMaster.rating; text: ChangeMaster.rating-text; }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                FieldLabel { text: "Type it again"; }
+                PvPasswordField {
+                    text <=> root.confirmation;
+                    shown <=> root.reveal;
+                    placeholder: "The same new password";
+                    accepted => { ChangeMaster.submit(root.current, root.new-password, root.confirmation); }
+                }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                FieldLabel { text: "Key file"; }
+                FileRow {
+                    icon: "key";
+                    title: ChangeMaster.keyfile-label;
+                    removable: ChangeMaster.keyfile-label != "None";
+                    act => { ChangeMaster.choose-keyfile(); }
+                    remove => { ChangeMaster.clear-keyfile(); }
+                    VerticalLayout { alignment: center; PvButton { text: "Make one…"; height: 32px; pad: 12px; clicked => { ChangeMaster.generate-keyfile(); } } }
+                }
+            }
+            if ChangeMaster.preset-options.length > 0: VerticalLayout {
+                spacing: 6px;
+                FieldLabel { text: "Encryption strength"; }
+                PvSegmented {
+                    options: ChangeMaster.preset-options;
+                    current: ChangeMaster.preset;
+                    selected(i) => { ChangeMaster.preset = i; }
+                }
+                Hint { text: "Stronger makes each guess slower, and each unlock too."; }
+            }
+            if ChangeMaster.error != "": Banner { kind: "danger"; text: ChangeMaster.error; }
         }
-        Text { text: "The key file you choose here replaces the current one; choose \"None\" to stop using one."; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
-        if ChangeMaster.error != "": Text { text: ChangeMaster.error; color: Theme.danger; font-size: 13px; font-weight: 500; wrap: word-wrap; }
     }
-    Rectangle {
-        height: 64px;
-        background: Theme.raised;
-        HRule { y: 0; }
-        HorizontalLayout {
-            padding-left: 24px;
-            padding-right: 24px;
-            spacing: 10px;
-            Rectangle { horizontal-stretch: 1; }
-            VerticalLayout { alignment: center; PvButton { text: "Cancel"; clicked => { ChangeMaster.close(); } } }
-            VerticalLayout { alignment: center; PvButton { text: "Change password"; kind: "primary"; pad: 18px; clicked => { ChangeMaster.submit(root.current, root.new-password, root.confirmation); } } }
-        }
+    PvFooter {
+        VerticalLayout { alignment: center; PvButton { text: "Cancel"; clicked => { ChangeMaster.close(); } } }
+        VerticalLayout { alignment: center; PvButton { text: "Change"; kind: "primary"; pad: 22px; clicked => { ChangeMaster.submit(root.current, root.new-password, root.confirmation); } } }
     }
 }

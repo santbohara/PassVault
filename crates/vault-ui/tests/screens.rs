@@ -15,7 +15,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use vault_ui::{
     AppWindow, ChangeMaster, Choice, ColumnInfo, Confirm, Create, CustomRow, DetailData, Editor,
     EntryRow, Gate, Generator, GroupPicker, NavItem, Notice, Picker, PickerItem, Prefs, Preset,
-    RecentVault, Screen, Shell, Theme, VaultUi, ViewMode, testing::Headless,
+    RecentVault, Screen, Shell, Theme, Tip, VaultUi, ViewMode, testing::Headless,
 };
 
 fn window(width: u32, height: u32) -> (Headless, AppWindow) {
@@ -23,6 +23,8 @@ fn window(width: u32, height: u32) -> (Headless, AppWindow) {
     let ui = AppWindow::new().unwrap();
     ui.window()
         .set_size(slint::PhysicalSize::new(width, height));
+    // Pictures show where things end up, not a moment of them fading in.
+    ui.global::<Theme>().set_motion(false);
     ui.show().unwrap();
     (headless, ui)
 }
@@ -67,7 +69,9 @@ fn unlock() {
     gate.set_vault_detail("Opened 36 minutes ago".into());
     gate.set_vault_path("/home/alex/Documents/Vaults/personal.pvault".into());
     gate.set_keyfile_label("".into());
+    gate.set_notice("Locked after 5 minutes without activity.".into());
     shot(&h, "unlock-light");
+    gate.set_notice("".into());
     gate.set_error("Wrong password or key file, or the file is damaged.".into());
     ui.global::<Theme>().set_mode(2);
     shot(&h, "unlock-error-dark");
@@ -84,18 +88,18 @@ fn create() {
     c.set_presets(ModelRc::new(VecModel::from(vec![
         Preset {
             name: "Balanced".into(),
-            memory: "128 MiB · 3 passes".into(),
-            time: "0.5 s".into(),
+            memory: "128 MiB".into(),
+            time: "Unlocks in about 0.5 s".into(),
         },
         Preset {
             name: "Strong".into(),
-            memory: "256 MiB · 3 passes".into(),
-            time: "1 s".into(),
+            memory: "256 MiB".into(),
+            time: "Unlocks in about 1.0 s".into(),
         },
         Preset {
-            name: "Paranoid".into(),
-            memory: "1 GiB · 4 passes".into(),
-            time: "5 s".into(),
+            name: "Maximum".into(),
+            memory: "1024 MiB".into(),
+            time: "Unlocks in about 5.3 s".into(),
         },
     ])));
     c.set_preset(1);
@@ -196,7 +200,7 @@ fn choosing_from_a_columns_drop_down_reports_the_column_and_the_choice() {
     let _form = h.render(); // lays the form out
 
     // The second column ("url") has its drop-down at the right edge of its row.
-    click(&h, 845.0, 434.0);
+    click(&h, 845.0, 416.0);
     let open = h.render();
     open.save_for_review("import-csv-dropdown-open");
     assert!(
@@ -204,12 +208,12 @@ fn choosing_from_a_columns_drop_down_reports_the_column_and_the_choice() {
         "opening the list chooses nothing"
     );
     // The list starts 4 px under the drop-down; its items are 34 px apart. "Group" is the seventh.
-    click(&h, 845.0, 462.0 + 6.0 * 34.0 + 16.0);
+    click(&h, 845.0, 444.0 + 6.0 * 34.0 + 17.0);
     assert_eq!(*chosen.borrow(), [(1, 6)]);
 
     // All ten choices fit without scrolling: "Custom field", the last, is reachable.
-    click(&h, 845.0, 434.0);
-    click(&h, 845.0, 462.0 + 9.0 * 34.0 + 16.0);
+    click(&h, 845.0, 416.0);
+    click(&h, 845.0, 444.0 + 9.0 * 34.0 + 17.0);
     assert_eq!(*chosen.borrow(), [(1, 6), (1, 9)]);
 }
 
@@ -223,12 +227,12 @@ fn a_drop_down_near_the_bottom_of_the_window_opens_upward() {
     c.on_csv_choose(move |column, field| sink.borrow_mut().push((column, field)));
     let _form = h.render();
 
-    // The last column ("note", 38 px tall, centred at y = 608) has no room below it in an 800 px window,
-    // so its list opens above it: 4 px clear of the top of the drop-down (y = 589), 352 px tall.
-    click(&h, 845.0, 608.0);
+    // The last column ("note", 36 px tall, centred at y = 589) has no room below it in an 800 px window,
+    // so its list opens above it: 4 px clear of the top of the drop-down (y = 571), 352 px tall.
+    click(&h, 845.0, 589.0);
     h.render().save_for_review("import-csv-dropdown-upward");
-    let top = 589.0 - 4.0 - 352.0;
-    click(&h, 845.0, top + 6.0 + 16.0);
+    let top = 571.0 - 4.0 - 352.0;
+    click(&h, 845.0, top + 6.0 + 17.0);
     assert_eq!(*chosen.borrow(), [(4, 0)], "the first choice, \"Skip\"");
 }
 
@@ -299,10 +303,16 @@ fn column(
             fixed
         } else if key == "title" {
             200
-        } else if weight > 0 {
-            56
         } else {
-            80
+            match key {
+                "modified" | "created" => 100,
+                "password" => 92,
+                "strength" => 88,
+                "favourite" => 76,
+                "expires" => 68,
+                "username" | "url" | "notes" => 80,
+                _ => 56,
+            }
         },
         narrowest: if key == "title" { 120 } else { 56 },
         widest: 1200,
@@ -501,18 +511,18 @@ fn sample_nav() -> Vec<NavItem> {
         icon: icon.into(),
     };
     vec![
-        item("", "LIBRARY", -1, 0, 0, ""),
+        item("", "Library", -1, 0, 0, ""),
         item("all", "All entries", 12, 1, 0, "list"),
         item("fav", "Favourites", 5, 1, 0, "star"),
         item("exp", "Expiring soon", 3, 1, 0, "clock"),
-        item("", "GROUPS", -1, 0, 0, ""),
+        item("groups", "Groups", -1, 0, 0, ""),
         item("g1", "Personal", 3, 2, 0, "folder"),
         item("g2", "Email", 1, 2, 1, "folder"),
         item("g3", "Social", 2, 2, 1, "folder"),
         item("g4", "Work", 3, 2, 0, "folder"),
         item("g5", "Finance", 2, 2, 0, "folder"),
         item("g6", "Network", 3, 2, 0, "folder"),
-        item("", "TAGS", -1, 0, 0, ""),
+        item("", "Tags", -1, 0, 0, ""),
         item("t1", "2fa", 6, 3, 0, "tag"),
         item("t2", "work", 4, 3, 0, "tag"),
         item("bin", "Recycle bin", 0, 4, 0, "trash"),
@@ -533,7 +543,7 @@ fn sample_detail() -> DetailData {
         notes: "Root account. Use the IAM user for daily work.".into(),
         has_password: true,
         strength: 4,
-        strength_text: "Very strong · 128 bits · changed 5 weeks ago".into(),
+        strength_text: "Very strong · changed 5 weeks ago".into(),
         has_totp: true,
         expires: String::new().into(),
         expiry_level: 0,
@@ -552,7 +562,8 @@ fn open_vault(ui: &AppWindow, view: ViewMode, selected: &str) {
     let v = ui.global::<VaultUi>();
     v.set_name("Personal".into());
     v.set_file_label("personal.pvault".into());
-    v.set_status("Saved locally · 12:41".into());
+    v.set_status("Saved locally".into());
+    v.set_search_hint("Search all entries".into());
     v.set_total(12);
     v.set_auto_lock_text("Auto-lock after 5 min idle".into());
     v.set_nav(ModelRc::new(VecModel::from(sample_nav())));
@@ -562,7 +573,7 @@ fn open_vault(ui: &AppWindow, view: ViewMode, selected: &str) {
     v.set_rows(ModelRc::new(VecModel::from(sample_rows(selected))));
     v.set_columns(columns(&USUAL_COLUMNS));
     v.set_title_column(title_column(0));
-    v.set_table_min_width(88 + 200 + 80 + 56 + 80 + 56 + 56 + 56);
+    v.set_table_min_width(88 + 200 + 80 + 92 + 80 + 56 + 68 + 100);
     v.set_view(view);
     v.set_has_detail(!selected.is_empty());
     v.set_detail(sample_detail());
@@ -618,7 +629,9 @@ fn vault_table_view() {
         "attachments",
         "favourite",
     ]));
+    v.set_table_min_width(88 + 200 + 3 * 80 + 92 + 4 * 56 + 68 + 88 + 2 * 100 + 76);
     shot(&h, "vault-table-all-columns");
+    v.set_table_min_width(0);
     v.set_columns(columns(&["username"]));
     shot(&h, "vault-table-one-column");
 }
@@ -728,6 +741,12 @@ fn settings_dialogs() {
     shot(&h, "settings-about-dark");
     p.set_open(false);
     let c = ui.global::<ChangeMaster>();
+    c.set_preset_options(ModelRc::new(VecModel::from(vec![
+        "Balanced".into(),
+        "Strong".into(),
+        "Maximum".into(),
+    ])));
+    c.set_preset(1);
     c.set_open(true);
     c.set_keyfile_label("None".into());
     c.set_rating(2);
@@ -737,38 +756,90 @@ fn settings_dialogs() {
 }
 
 #[test]
-fn appearance_styles_and_accents() {
-    let (h, ui) = window(1280, 800);
+fn appearance_palettes_and_accents() {
+    let (h, ui) = window(1040, 720);
     open_vault(&ui, ViewMode::List, "e2");
     let p = ui.global::<Prefs>();
     p.set_open(true);
     p.set_page(0);
     let t = ui.global::<Theme>();
-    // (mode, light style, dark style, accent, file name)
+    // (mode, palette, accent, file name)
     let cases = [
-        (1, 0, 0, 0, "default-light"),
-        (1, 1, 0, 1, "soft-light-blue"),
-        (1, 2, 0, 2, "contrast-light-violet"),
-        (2, 0, 0, 0, "default-dark"),
-        (2, 0, 1, 3, "dimmed-dark-pink"),
-        (2, 0, 2, 4, "midnight-dark-orange"),
-        (2, 0, 3, 5, "contrast-dark-graphite"),
+        (1, 0, 0, "default-light"),
+        (2, 0, 0, "default-dark"),
+        (1, 1, 1, "soft-light-blue"),
+        (2, 5, 0, "nord-dark"),
+        (2, 7, 0, "dracula-dark"),
+        (1, 11, 0, "solarized-light"),
+        (2, 14, 6, "xterm-dark-green"),
     ];
-    for (mode, light, dark, accent, name) in cases {
+    for (mode, palette, accent, name) in cases {
         t.set_mode(mode);
-        t.set_light_style(light);
-        t.set_dark_style(dark);
+        t.set_palette(palette);
         t.set_accent_index(accent);
         p.set_theme(mode);
-        p.set_light_style(light);
-        p.set_dark_style(dark);
+        p.set_palette(palette);
         p.set_accent(accent);
         shot(&h, &format!("appearance-{name}"));
     }
     // A value from a newer settings file must not break the colours.
-    t.set_dark_style(99);
+    t.set_palette(99);
     t.set_accent_index(-4);
     shot(&h, "appearance-out-of-range");
+}
+
+/// The vault itself in every palette, light and dark.
+#[test]
+fn the_vault_in_every_palette() {
+    let (h, ui) = window(1040, 680);
+    open_vault(&ui, ViewMode::List, "e2");
+    ui.global::<VaultUi>().set_sidebar_open(true);
+    let t = ui.global::<Theme>();
+    let mut seen = std::collections::HashSet::new();
+    for palette in 0..15 {
+        for (mode, kind) in [(1, "light"), (2, "dark")] {
+            t.set_palette(palette);
+            t.set_mode(mode);
+            let picture = h.render();
+            picture.save_for_review(&format!("palette-{palette:02}-{kind}"));
+            assert!(picture.distinct_colours() > 20);
+            // The page, the list and the selected row, in the order they are met going right.
+            seen.insert([
+                picture.at(5, 640),
+                picture.at(240, 640),
+                picture.at(240, 175),
+            ]);
+        }
+    }
+    assert_eq!(seen.len(), 30, "two palettes look the same");
+}
+
+#[test]
+fn a_palette_is_chosen_by_its_card_and_the_rest_are_shown_on_request() {
+    let (h, ui) = window(1040, 720);
+    open_vault(&ui, ViewMode::List, "e2");
+    let p = ui.global::<Prefs>();
+    p.set_open(true);
+    p.set_page(0);
+    let changes = Rc::new(RefCell::new(0));
+    let c = Rc::clone(&changes);
+    p.on_changed(move || *c.borrow_mut() += 1);
+    let few = h.render();
+    // Three cards in a row, about 190 px apart from x = 430; GNOME is in the middle of the second row.
+    click(&h, 618.0, 390.0);
+    assert_eq!(p.get_palette(), 4);
+    assert_eq!(*changes.borrow(), 1);
+    // The button beside the heading shows the other nine.
+    click(&h, 819.0, 193.0);
+    let all = h.render();
+    all.save_for_review("appearance-all-palettes");
+    assert_ne!(few.at(660, 480), all.at(660, 480), "no third row appeared");
+    click(&h, 618.0, 504.0);
+    assert_eq!(
+        p.get_palette(),
+        7,
+        "Dracula, in the middle of the third row"
+    );
 }
 
 #[test]
@@ -1154,16 +1225,14 @@ fn the_density_menu_in_the_list_header_picks_a_density() {
     click(&h, 460.0 - 12.0 - 16.0, 56.0 + 28.0);
     let menu = h.render();
     menu.save_for_review("density-menu");
-    // The menu opens just under the button: "Row density" heading, then Default, Comfortable and Compact.
-    click(
-        &h,
-        380.0,
-        56.0 + 12.0 + 32.0 + 4.0 + 6.0 + 26.0 + 34.0 * 2.0 + 17.0,
-    );
+    // The menu opens just under the button (at 104 px, with a 6 px edge): "Sort by" (26 px) and five things
+    // to sort by (32 px each), a line (9 px), "Row density" (26 px), then Default, Comfortable and Compact.
+    let densities = 104.0 + 6.0 + 26.0 + 5.0 * 32.0 + 9.0 + 26.0;
+    click(&h, 380.0, densities + 2.0 * 32.0 + 16.0);
     assert_eq!(
         *picked.borrow(),
         [2],
-        "the third line of the menu is Compact"
+        "the last line of the menu is Compact"
     );
 }
 
@@ -1296,7 +1365,7 @@ fn columns_with_chosen_widths_keep_them_and_a_wide_table_scrolls_sideways() {
         })
         .collect();
     v.set_columns(ModelRc::new(VecModel::from(model)));
-    v.set_table_min_width(88 + 300 + 260 + 56 + 500 + 56 + 56 + 56);
+    v.set_table_min_width(88 + 300 + 260 + 92 + 500 + 56 + 68 + 100);
     let picture = h.render();
     picture.save_for_review("table-scrolls-sideways");
     assert!(picture.distinct_colours() > 8);
@@ -1330,4 +1399,133 @@ fn columns_with_chosen_widths_keep_them_and_a_wide_table_scrolls_sideways() {
         title.abs_diff(cell) <= 3,
         "the titles are at {title} and the cells at {cell}"
     );
+}
+
+// ---- the quieter states ------------------------------------------------------------------------------
+
+/// Clicks with the right mouse button.
+fn right_click(h: &Headless, x: f32, y: f32) {
+    let position = LogicalPosition::new(x, y);
+    let button = PointerEventButton::Right;
+    h.window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    h.window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    h.window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+    h.tick();
+}
+
+/// The vault with the second to the fourth entry selected, outside and inside the Recycle bin.
+fn several_selected(view: ViewMode, name: &str) {
+    let (h, ui) = window(1040, 680);
+    open_vault(&ui, view, "e2");
+    let v = ui.global::<VaultUi>();
+    let mut rows = sample_rows("");
+    for row in &mut rows[1..4] {
+        row.selected = true;
+    }
+    v.set_rows(ModelRc::new(VecModel::from(rows)));
+    v.set_selected_count(3);
+    v.set_has_detail(false);
+    shot(&h, &format!("several-{name}"));
+    v.set_in_bin(true);
+    shot(&h, &format!("several-{name}-bin"));
+}
+
+#[test]
+fn several_entries_selected_in_the_list_get_their_own_actions() {
+    several_selected(ViewMode::List, "list");
+}
+
+#[test]
+fn several_entries_selected_in_the_table_get_their_own_actions() {
+    several_selected(ViewMode::Table, "table");
+}
+
+#[test]
+fn an_empty_list_says_what_to_do_next() {
+    let (h, ui) = window(1040, 680);
+    open_vault(&ui, ViewMode::List, "e2");
+    let v = ui.global::<VaultUi>();
+    v.set_rows(ModelRc::new(VecModel::from(Vec::<EntryRow>::new())));
+    v.set_has_detail(false);
+    v.set_selected_count(0);
+    v.set_total(0);
+    v.set_count_text("No entries".into());
+    v.set_empty_title("This vault is empty".into());
+    v.set_empty_hint("Add your first entry with New entry, or press Ctrl N.".into());
+    shot(&h, "empty-vault");
+    v.set_total(12);
+    v.set_query("zebra".into());
+    v.set_empty_title("Nothing found".into());
+    v.set_empty_hint("Try fewer or other words.".into());
+    v.set_can_widen(true);
+    v.set_list_title("Favourites".into());
+    shot(&h, "empty-search");
+    v.set_view(ViewMode::Table);
+    shot(&h, "empty-search-table");
+    v.set_view(ViewMode::List);
+    v.set_query("".into());
+    v.set_can_widen(false);
+    v.set_empty_title("The Recycle bin is empty".into());
+    v.set_empty_hint("Deleted entries wait here for a while before they are erased.".into());
+    v.set_in_bin(true);
+    v.set_list_title("Recycle bin".into());
+    shot(&h, "empty-bin");
+}
+
+#[test]
+fn the_menus_of_a_group_and_of_an_entry() {
+    let (h, ui) = window(1040, 680);
+    open_vault(&ui, ViewMode::List, "e2");
+    ui.global::<VaultUi>().set_sidebar_open(true);
+    let _ = h.render();
+    // "Work" in the sidebar.
+    right_click(&h, 80.0, 347.0);
+    h.render().save_for_review("group-menu");
+    h.window().dispatch_event(WindowEvent::KeyPressed {
+        text: slint::platform::Key::Escape.into(),
+    });
+    click(&h, 1000.0, 640.0);
+    // The second entry in the list.
+    right_click(&h, 300.0, 200.0);
+    h.render().save_for_review("entry-menu");
+}
+
+#[test]
+fn a_hint_appears_when_the_mouse_rests_on_an_icon() {
+    let (h, ui) = window(1040, 680);
+    open_vault(&ui, ViewMode::List, "e2");
+    let _ = h.render();
+    h.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(850.0, 28.0),
+    });
+    let tip = ui.global::<Tip>();
+    assert_eq!(tip.get_text(), "", "not at once");
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    h.tick();
+    assert!(!tip.get_text().is_empty(), "no hint");
+    h.render().save_for_review("tooltip");
+    h.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(500.0, 400.0),
+    });
+    h.tick();
+    assert_eq!(tip.get_text(), "", "it goes when the mouse does");
+}
+
+#[test]
+fn the_unlock_screen_lists_the_recent_vaults() {
+    let (h, ui) = window(740, 560);
+    let gate = ui.global::<Gate>();
+    gate.set_vault_name("Personal".into());
+    gate.set_vault_detail("Opened 36 minutes ago · ~/Documents".into());
+    gate.set_vault_path("/home/alex/Documents/Vaults/personal.pvault".into());
+    gate.set_recents(recents());
+    ui.global::<Shell>().set_screen(Screen::Unlock);
+    let _ = h.render();
+    click(&h, 370.0, 235.0);
+    h.render().save_for_review("unlock-recents");
+    gate.set_notice("Locked after 5 minutes without activity. The last change was not saved in the vault; it is in “Personal (recovered).pvault” beside it.".into());
+    shot(&h, "unlock-notice");
 }

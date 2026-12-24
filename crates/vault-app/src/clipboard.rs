@@ -12,6 +12,18 @@
 use std::time::{Duration, Instant};
 
 use vault_core::Secret;
+use zeroize::Zeroizing;
+
+/// What the clipboard holds right now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Content {
+    /// Text.
+    Text(String),
+    /// Nothing, or something that is not text (a picture, files). Never something PassVault put there.
+    NotText,
+    /// The clipboard would not say.
+    Unreadable,
+}
 
 /// What the logic needs from a clipboard.
 pub trait Clipboard {
@@ -21,8 +33,8 @@ pub trait Clipboard {
     /// A short description if the clipboard is unavailable.
     fn put(&mut self, text: &str, hidden: bool) -> Result<(), String>;
 
-    /// The clipboard's current text, if it holds text and can be read.
-    fn text(&mut self) -> Option<String>;
+    /// What the clipboard holds.
+    fn content(&mut self) -> Content;
 
     /// Empties the clipboard.
     ///
@@ -35,8 +47,8 @@ impl Clipboard for Box<dyn Clipboard> {
     fn put(&mut self, text: &str, hidden: bool) -> Result<(), String> {
         (**self).put(text, hidden)
     }
-    fn text(&mut self) -> Option<String> {
-        (**self).text()
+    fn content(&mut self) -> Content {
+        (**self).content()
     }
     fn wipe(&mut self) -> Result<(), String> {
         (**self).wipe()
@@ -105,8 +117,12 @@ impl Clipboard for SystemClipboard {
         result.map_err(|e| e.to_string())
     }
 
-    fn text(&mut self) -> Option<String> {
-        self.get().ok()?.get_text().ok()
+    fn content(&mut self) -> Content {
+        match self.get().map(arboard::Clipboard::get_text) {
+            Ok(Ok(text)) => Content::Text(text),
+            Ok(Err(arboard::Error::ContentNotAvailable)) => Content::NotText,
+            Ok(Err(_)) | Err(_) => Content::Unreadable,
+        }
     }
 
     fn wipe(&mut self) -> Result<(), String> {
@@ -199,9 +215,14 @@ impl<C: Clipboard> Keeper<C> {
             return Cleared::Nothing;
         };
         self.deadline = None;
-        // If the clipboard cannot be read we cannot tell whether it is ours, so we clear it: losing
-        // something the user copied is better than leaving a password behind.
-        let still_ours = self.clipboard.text().is_none_or(|now| now == held.expose());
+        let still_ours = match self.clipboard.content() {
+            Content::Text(now) => Zeroizing::new(now).as_str() == held.expose(),
+            // The user copied a picture or a file since: it is theirs.
+            Content::NotText => false,
+            // If the clipboard cannot be read we cannot tell whether it is ours, so we clear it: losing
+            // something the user copied is better than leaving a password behind.
+            Content::Unreadable => true,
+        };
         if still_ours {
             let _ = self.clipboard.wipe();
             Cleared::Wiped
@@ -213,7 +234,7 @@ impl<C: Clipboard> Keeper<C> {
 
 #[cfg(test)]
 pub(crate) mod fake {
-    use super::Clipboard;
+    use super::{Clipboard, Content};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -238,6 +259,9 @@ pub(crate) mod fake {
         pub(crate) fn other_program_copies(&self, text: &str) {
             *self.content.borrow_mut() = Some(text.to_owned());
         }
+        pub(crate) fn other_program_copies_a_picture(&self) {
+            *self.content.borrow_mut() = None;
+        }
     }
 
     impl Clipboard for Fake {
@@ -249,11 +273,11 @@ pub(crate) mod fake {
             self.hidden.borrow_mut().push(hidden);
             Ok(())
         }
-        fn text(&mut self) -> Option<String> {
+        fn content(&mut self) -> Content {
             if *self.readable.borrow() {
-                self.content.borrow().clone()
+                (self.content.borrow().clone()).map_or(Content::NotText, Content::Text)
             } else {
-                None
+                Content::Unreadable
             }
         }
         fn wipe(&mut self) -> Result<(), String> {
@@ -295,6 +319,16 @@ mod tests {
         fake.other_program_copies("my shopping list");
         assert_eq!(keeper.tick(t0 + 10 * SEC), Cleared::LeftAlone);
         assert_eq!(fake.now().as_deref(), Some("my shopping list"));
+    }
+
+    #[test]
+    fn a_picture_copied_later_is_left_alone() {
+        let fake = Fake::new();
+        let mut keeper = Keeper::new(fake.clone());
+        let t0 = Instant::now();
+        keeper.copy_secret("hunter2", t0, Some(10 * SEC)).unwrap();
+        fake.other_program_copies_a_picture();
+        assert_eq!(keeper.tick(t0 + 10 * SEC), Cleared::LeftAlone);
     }
 
     #[test]

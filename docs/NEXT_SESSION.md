@@ -75,11 +75,13 @@ Commit identity used so far: the GitHub noreply address.
 
 - **Keyboard shortcuts page** in Settings: done (page 4 of 5, lists every shortcut that exists in the
   interface). Keep it in step when shortcuts change.
-- **More themes** in Appearance: done. Light styles default, soft, high contrast; dark styles default,
-  dimmed, midnight, high contrast; six accent colours (teal, blue, violet, pink, orange, graphite).
-  Stored as `light_style`, `dark_style` and `accent` in the settings file; tokens live in
-  `theme.slint`. Screenshots: run the tests with `PASSVAULT_SCREENSHOTS=<dir>`
-  (`appearance-*.png`). Not hand-checked in the real window yet.
+- **Colour palettes** in Appearance: done. Fifteen palettes, each with a light and a dark side, chosen from
+  preview cards like GNOME Terminal's. `tools/gen_palettes.py` holds their few source colours, works out
+  the rest so that all text is readable, and writes `palettes.slint`; `tests/palettes.rs` measures the
+  result. Stored by name as `palette` (`PALETTES` in `settings.rs`, same order) next to `accent`, where 0
+  is "the palette's own". The older `light_style` and `dark_style` are still read and turned into the
+  nearest palette. To add one: a line in the script, its name in `PALETTES`, run the script.
+  Screenshots: run the tests with `PASSVAULT_SCREENSHOTS=<dir>` (`palette-*.png`, `appearance-*.png`).
 - **Table columns** are now chosen by the user (Columns button above the table): username, password,
   address, group, tags, 2FA, strength, expires, modified, created, notes, files, favourite. Stored as
   `table_columns` in the settings file; the catalogue is `TABLE_COLUMNS` in `settings.rs`. Sorting
@@ -93,10 +95,12 @@ Commit identity used so far: the GitHub noreply address.
 
 ## Known gaps, left for M3
 
-Health report and weak-password filter, bulk tags, attachments in the UI, command
-palette, group rename and delete, lock on OS sleep or session lock, opening URLs in
-a browser (currently copies the address), accessibility, macOS tray (a click opens
-the menu rather than the window).
+Attachments in the UI (they are imported and kept, but cannot be saved to a file or
+added), health report and weak-password filter, seeing and restoring earlier versions
+of an entry (the core can, the UI only counts them), restoring from the rolling
+backups, lock on OS sleep or session lock, bulk tags, command palette, opening URLs in
+a browser (currently copies the address), accessibility, macOS tray (a click opens the
+menu rather than the window).
 
 ## Ground rules
 

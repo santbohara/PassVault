@@ -1,0 +1,73 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+
+/// A slim scroll bar in the theme's colours. Put it on top of something that scrolls, as big as that, and bind
+/// `position` to its `content-y` (or, with `flat`, its `content-x`): it draws itself along the right (or bottom)
+/// edge and leaves the rest alone. It hides when everything fits.
+export component PvScrollBar inherits Rectangle {
+    in property <length> page;
+    in property <length> content;
+    in-out property <length> position;
+    in property <bool> flat: false;
+    private property <length> long: root.flat ? root.width : root.height;
+    private property <length> thumb: Math.clamp(root.long * (root.page / Math.max(root.content, 1px)), 32px, Math.max(root.long, 32px));
+    private property <length> hidden-part: Math.max(root.content - root.page, 1px);
+    private property <length> at: Math.max(root.long - root.thumb, 0px) * Math.clamp(-root.position / root.hidden-part, 0, 1);
+    private property <length> grabbed;
+    private property <length> thick: ta.has-hover || ta.pressed ? 7px : 4px;
+    animate thick { duration: Theme.quick; }
+
+    if root.content > root.page + 1px: Rectangle {
+        x: root.flat ? root.at + 2px : parent.width - self.width - 3px;
+        y: root.flat ? parent.height - self.height - 3px : root.at + 2px;
+        width: root.flat ? root.thumb - 4px : root.thick;
+        height: root.flat ? root.thick : root.thumb - 4px;
+        border-radius: root.thick / 2;
+        background: Theme.muted;
+        opacity: ta.pressed ? 0.8 : ta.has-hover ? 0.65 : 0.4;
+    }
+    ta := TouchArea {
+        private property <length> mouse: root.flat ? self.mouse-x : self.mouse-y;
+        enabled: root.content > root.page + 1px;
+        x: root.flat ? 0px : parent.width - self.width;
+        y: root.flat ? parent.height - self.height : 0px;
+        width: root.flat ? parent.width : 12px;
+        height: root.flat ? 12px : parent.height;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                // Beside the thumb: bring its middle here first, then drag it from there.
+                if self.mouse < root.at || self.mouse > root.at + root.thumb {
+                    root.move-to(self.mouse - root.thumb / 2);
+                    root.grabbed = root.thumb / 2;
+                } else {
+                    root.grabbed = self.mouse - root.at;
+                }
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.move-to(self.mouse - root.grabbed);
+            }
+        }
+    }
+    function move-to(at: length) {
+        root.position = -root.hidden-part * Math.clamp(at / Math.max(root.long - root.thumb, 1px), 0, 1);
+    }
+}
+
+/// Something that scrolls up and down when it is taller than its place, with our own scroll bar.
+export component PvScroll inherits Rectangle {
+    out property <length> visible-height: view.visible-height;
+    view := ScrollView {
+        width: parent.width;
+        height: parent.height;
+        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        @children
+    }
+    PvScrollBar {
+        page: view.visible-height;
+        content: view.content-height;
+        position <=> view.content-y;
+    }
+}

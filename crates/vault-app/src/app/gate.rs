@@ -13,14 +13,17 @@ use vault_store::{Options, VaultFile};
 use vault_ui::{Choice, Create, CsvColumn, Gate, Picker, Preset, Screen};
 use zeroize::Zeroizing;
 
-use super::{App, Outcome, Prompt, picker_item, recent_detail, recent_item};
-use crate::picker::{Browser, Show};
+use super::{App, Outcome, Prompt, picker_item, recent_detail, recent_item, short_folder};
+use crate::picker::{Browser, Show, VAULT_EXTENSION, file_stem_for};
 use crate::{strength, timefmt};
 
 /// Key files are small; anything bigger is almost certainly the wrong file.
 const MAX_KEYFILE: u64 = 64 << 20;
 /// KeePass databases above this are refused before reading (the importer has its own, lower limits).
 const MAX_SOURCE: u64 = 512 << 20;
+
+/// What the three encryption strengths are called, in the order of `Config::kdf`.
+pub(crate) const PRESET_NAMES: [&str; 3] = ["Balanced", "Strong", "Maximum"];
 
 /// A key file's contents, and the name shown for it.
 pub(crate) struct KeyFile {
@@ -67,6 +70,8 @@ pub(crate) struct CreateForm {
     pub(crate) format: ImportFormat,
     pub(crate) csv: Option<CsvChoice>,
     pub(crate) location: Option<PathBuf>,
+    /// The user picked the location; until then the file is named after the vault.
+    pub(crate) location_chosen: bool,
     pub(crate) keyfile: Option<KeyFile>,
     pub(crate) preset: usize,
     pub(crate) source: Option<PathBuf>,
@@ -83,6 +88,7 @@ impl Default for CreateForm {
             format: ImportFormat::KeePass,
             csv: None,
             location: None,
+            location_chosen: false,
             keyfile: None,
             preset: 1,
             source: None,
@@ -205,13 +211,14 @@ fn write_new_keyfile(path: &Path) -> Result<Zeroizing<Vec<u8>>, String> {
     Ok(bytes)
 }
 
-fn unique_file(folder: &Path, stem: &str) -> PathBuf {
-    let first = folder.join(format!("{stem}.pvault"));
+/// A vault file in `folder` that does not exist yet: "Personal.pvault", or "Personal 2.pvault" and so on.
+pub(crate) fn unique_file(folder: &Path, stem: &str) -> PathBuf {
+    let first = folder.join(format!("{stem}.{VAULT_EXTENSION}"));
     if fs::symlink_metadata(&first).is_err() {
         return first;
     }
     (2..1000)
-        .map(|n| folder.join(format!("{stem} {n}.pvault")))
+        .map(|n| folder.join(format!("{stem} {n}.{VAULT_EXTENSION}")))
         .find(|p| fs::symlink_metadata(p).is_err())
         .unwrap_or(first)
 }
@@ -246,10 +253,11 @@ impl App {
                 },
                 |r| r.name.clone(),
             );
-            let detail = format!(
-                "Opened {}",
-                timefmt::ago(recent.map_or(now, |r| r.last_opened), now)
-            );
+            let folder = short_folder(p);
+            let detail = match recent {
+                Some(r) => format!("Opened {} · {folder}", timefmt::ago(r.last_opened, now)),
+                None => folder,
+            };
             (name, detail, p.display().to_string())
         });
         let key_label = self
@@ -267,7 +275,8 @@ impl App {
             g.set_vault_detail(detail.into());
             g.set_vault_path(path.into());
             g.set_keyfile_label(key_label.into());
-            g.set_error(message.into());
+            g.set_notice(message.into());
+            g.set_error("".into());
         });
         self.show_screen(if has_vault {
             Screen::Unlock
@@ -297,6 +306,9 @@ impl App {
     }
 
     pub(crate) fn unlock(&mut self, password: &str) {
+        if self.jobs.is_waiting() {
+            return;
+        }
         let Some(path) = self.gate.path.clone() else {
             return;
         };
@@ -307,7 +319,10 @@ impl App {
             });
             return;
         }
-        self.with_ui(|ui| ui.global::<Gate>().set_error("".into()));
+        self.with_ui(|ui| {
+            ui.global::<Gate>().set_error("".into());
+            ui.global::<Gate>().set_notice("".into());
+        });
         let keyfile = self.gate.keyfile.as_ref().map(|k| k.bytes.clone());
         let password = Zeroizing::new(password.to_owned());
         self.run_job("Unlocking…", move || {
@@ -372,7 +387,7 @@ impl App {
             .create
             .location
             .as_ref()
-            .map_or_default(|p| p.display().to_string());
+            .map_or_default(|p| shown_path(p));
         self.with_ui(|ui| {
             let c = ui.global::<Create>();
             c.set_importing(importing);
@@ -416,6 +431,27 @@ impl App {
         }
     }
 
+    /// The vault's name changed: until the user picks a place for the file, the file is called the same.
+    pub(crate) fn create_name_edited(&mut self, name: &str) {
+        if self.create.location_chosen {
+            return;
+        }
+        let stem = file_stem_for(name);
+        let Some(folder) = self
+            .create
+            .location
+            .as_ref()
+            .and_then(|p| p.parent())
+            .filter(|_| !stem.is_empty())
+        else {
+            return;
+        };
+        let path = unique_file(folder, &stem);
+        let shown = shown_path(&path);
+        self.create.location = Some(path);
+        self.with_ui(|ui| ui.global::<Create>().set_location(shown.into()));
+    }
+
     pub(crate) fn finish_benchmark(&mut self, time: std::time::Duration) {
         self.kdf_time = Some(time);
         self.refresh_presets();
@@ -423,21 +459,20 @@ impl App {
 
     /// Fills in the three encryption choices, with a time estimate once it has been measured.
     pub(crate) fn refresh_presets(&self) {
-        let names = ["Balanced", "Strong", "Maximum"];
         let base = self.kdf[0];
         let presets: Vec<Preset> = self
             .kdf
             .iter()
-            .zip(names)
+            .zip(PRESET_NAMES)
             .map(|(p, name)| {
                 let cost = |k: &vault_core::kdf::KdfParams| {
                     f64::from(k.mem_kib()) * f64::from(k.iterations())
                 };
                 let time = self.kdf_time.map_or_else(
-                    || "measuring…".to_owned(),
+                    || "Measuring…".to_owned(),
                     |t| {
                         format!(
-                            "about {:.1} s",
+                            "Unlocks in about {:.1} s",
                             (t.as_secs_f64() * cost(p) / cost(&base)).max(0.1)
                         )
                     },
@@ -498,6 +533,9 @@ impl App {
         confirmation: &str,
         source_password: &str,
     ) {
+        if self.jobs.is_waiting() {
+            return;
+        }
         let name = self.with_ui_value(|ui| ui.global::<Create>().get_name().trim().to_owned());
         self.create_error("");
         if name.is_empty() {
@@ -677,10 +715,16 @@ impl App {
                 "passvault.key".to_owned(),
             ),
         };
-        let hint = if purpose.saves() {
-            "Keep key files on a different device than the vault, such as a USB stick.".to_owned()
-        } else {
-            show.hint().to_owned()
+        let hint = match purpose {
+            PickerFor::GenerateKeyfile(_) => {
+                "Keep key files on a different device than the vault, such as a USB stick."
+                    .to_owned()
+            }
+            PickerFor::CreateLocation => {
+                "The vault is this one encrypted file. Choose a folder that your backups include."
+                    .to_owned()
+            }
+            _ => show.hint().to_owned(),
         };
         self.picker = Some(PickerSession { browser, purpose });
         self.with_ui(|ui| {
@@ -756,7 +800,7 @@ impl App {
         let extension = if matches!(purpose, PickerFor::GenerateKeyfile(_)) {
             "key"
         } else {
-            "pvault"
+            VAULT_EXTENSION
         };
         let chosen = if purpose.saves() {
             session.browser.new_file(&name, extension)
@@ -790,7 +834,8 @@ impl App {
             },
             PickerFor::CreateLocation => {
                 self.create.location = Some(path.to_path_buf());
-                let shown = path.display().to_string();
+                self.create.location_chosen = true;
+                let shown = shown_path(path);
                 self.with_ui(|ui| ui.global::<Create>().set_location(shown.into()));
             }
             PickerFor::CreateKeyfile => match read_keyfile(path) {
@@ -1046,6 +1091,16 @@ enum Source {
     },
 }
 
+/// A path for the user to read, with "~" for the home folder: the end, with the file's name, has to fit.
+fn shown_path(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    match short_folder(path).as_str() {
+        "" => name.into_owned(),
+        folder if folder.ends_with(std::path::MAIN_SEPARATOR) => format!("{folder}{name}"),
+        folder => format!("{folder}{}{name}", std::path::MAIN_SEPARATOR),
+    }
+}
+
 /// Reads a CSV file. Its text is wiped from memory when the table is dropped.
 fn read_csv(path: &Path) -> Result<CsvTable, String> {
     let meta = fs::metadata(path).map_err(|e| format!("Cannot read that file: {e}"))?;
@@ -1137,9 +1192,4 @@ fn build_vault(
     let file = VaultFile::create_session(path, &mut session, Options::default())
         .map_err(|e| store_error(&e))?;
     Ok((file, session, report))
-}
-
-#[allow(dead_code)]
-fn _unused(_: i64) -> String {
-    timefmt::iso_date(0)
 }

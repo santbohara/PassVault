@@ -4,7 +4,7 @@
 //! That keeps the rules (what counts as "expiring soon", how shift-click selects a range, where entries
 //! with no expiry sort) testable without a window.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use vault_core::search::{Deleted, Filter, tag_counts};
 use vault_core::{Entry, EntryId, GroupId, Timestamp, Vault};
@@ -179,11 +179,15 @@ pub fn nav_lines(vault: &Vault, now: Timestamp) -> Vec<NavLine> {
     }
 
     let mut lines = vec![
-        heading("LIBRARY"),
+        heading("Library"),
         line(Nav::All.id(), "All entries", all, 1, 0, "list"),
         line(Nav::Favourites.id(), "Favourites", favourites, 1, 0, "star"),
         line(Nav::Expiring.id(), "Expiring soon", expiring, 1, 0, "clock"),
-        heading("GROUPS"),
+        // The interface puts "new group" beside this heading, so it has to know which one it is.
+        NavLine {
+            id: "groups".to_owned(),
+            ..heading("Groups")
+        },
     ];
 
     fn walk(
@@ -211,7 +215,7 @@ pub fn nav_lines(vault: &Vault, now: Timestamp) -> Vec<NavLine> {
 
     let tags = tag_counts(vault);
     if !tags.is_empty() {
-        lines.push(heading("TAGS"));
+        lines.push(heading("Tags"));
         for (tag, count) in tags {
             lines.push(line(Nav::Tag(tag.clone()).id(), &tag, count, 3, 0, "tag"));
         }
@@ -646,10 +650,24 @@ impl Selection {
         self.select_only(order[next]);
     }
 
+    /// Selects every row, in the order shown.
+    pub fn select_all(&mut self, order: &[EntryId]) {
+        self.selected = order.to_vec();
+        self.anchor = order.first().copied();
+    }
+
+    /// Selects the first or the last row (the Home and End keys).
+    pub fn jump(&mut self, to_end: bool, order: &[EntryId]) {
+        if let Some(id) = if to_end { order.last() } else { order.first() } {
+            self.select_only(*id);
+        }
+    }
+
     /// Drops anything no longer in the list (after a search, a delete, a lock).
     pub fn keep_only(&mut self, order: &[EntryId]) {
-        self.selected.retain(|id| order.contains(id));
-        if self.anchor.is_some_and(|a| !order.contains(&a)) {
+        let shown: HashSet<EntryId> = order.iter().copied().collect();
+        self.selected.retain(|id| shown.contains(id));
+        if self.anchor.is_some_and(|a| !shown.contains(&a)) {
             self.anchor = self.selected.last().copied();
         }
     }
@@ -807,7 +825,7 @@ mod tests {
     fn sidebar_has_no_tags_heading_without_tags() {
         let v = Vault::new("Empty", NOW).unwrap();
         let lines = nav_lines(&v, NOW);
-        assert!(lines.iter().all(|l| l.label != "TAGS"));
+        assert!(lines.iter().all(|l| l.label != "Tags"));
         assert_eq!(
             lines
                 .iter()

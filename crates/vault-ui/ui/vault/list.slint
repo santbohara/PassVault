@@ -1,10 +1,11 @@
-import { ListView, ScrollView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme, RowDensity } from "../theme.slint";
 import { Icon } from "../icons.slint";
 import { PvButton, PvIconButton } from "../components/button.slint";
-import { PvBadge, Monogram, StrengthBar, HRule } from "../components/controls.slint";
+import { PvScroll, PvScrollBar } from "../components/scroll.slint";
+import { PvBadge, Monogram, StrengthBar, HRule, Banner } from "../components/controls.slint";
 import { VaultUi, EntryRow } from "../state.slint";
-import { DensityMenu } from "density.slint";
+import { ViewMenu } from "viewmenu.slint";
 
 /// One entry in the card list.
 component EntryItem inherits Rectangle {
@@ -12,10 +13,12 @@ component EntryItem inherits Rectangle {
     callback menu(length, length);
     height: RowDensity.card-height;
     background: item.selected ? Theme.accent-soft : ta.has-hover ? Theme.hover : transparent;
-    if item.selected: Rectangle { x: 0; width: 3px; background: Theme.accent; }
+    accessible-role: list-item;
+    accessible-label: item.title + ", " + item.username;
+    accessible-item-selected: item.selected;
     HorizontalLayout {
-        padding-left: RowDensity.compact ? 14px : 16px;
-        padding-right: 14px;
+        padding-left: 16px;
+        padding-right: 16px;
         spacing: RowDensity.compact ? 10px : 12px;
         VerticalLayout {
             alignment: center;
@@ -27,7 +30,7 @@ component EntryItem inherits Rectangle {
             alignment: center;
             spacing: RowDensity.card-gap;
             Text { text: item.title == "" ? "(untitled)" : item.title; font-size: RowDensity.card-title-size; font-weight: 600; color: Theme.text; overflow: elide; }
-            Text { text: item.username; font-size: RowDensity.card-sub-size; color: Theme.muted; overflow: elide; }
+            if item.username != "": Text { text: item.username; font-size: RowDensity.card-sub-size; color: Theme.muted; overflow: elide; }
         }
         // ... and a compact row puts them on one line, the user name taking what the title leaves.
         if RowDensity.compact: HorizontalLayout {
@@ -36,20 +39,21 @@ component EntryItem inherits Rectangle {
             Text { text: item.title == "" ? "(untitled)" : item.title; font-size: RowDensity.card-title-size; font-weight: 600; color: Theme.text; overflow: elide; vertical-alignment: center; horizontal-stretch: 0; }
             Text { text: item.username; font-size: RowDensity.card-sub-size; color: Theme.muted; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
         }
-        VerticalLayout {
-            alignment: center;
-            HorizontalLayout {
-                spacing: 6px;
-                if item.expires != "": Text {
-                    text: item.expires;
-                    font-size: 11px;
-                    font-weight: 600;
-                    color: item.expiry-level == 2 ? Theme.danger : Theme.warn;
-                    vertical-alignment: center;
-                }
-                if item.has-totp: PvBadge { text: "2FA"; }
-                if item.favourite: Icon { name: "star"; solid: true; size: 14px; color: Theme.warn; y: 3px; }
+        // What is worth knowing at a glance, all at the right edge.
+        HorizontalLayout {
+            alignment: end;
+            horizontal-stretch: 0;
+            spacing: 8px;
+            // Only when it matters: an entry that expires next year does not need to say so here.
+            if item.expiry-level > 0: Text {
+                text: item.expires;
+                font-size: 11px;
+                font-weight: 600;
+                color: item.expiry-level == 2 ? Theme.danger : Theme.warn;
+                vertical-alignment: center;
             }
+            if item.has-totp: VerticalLayout { alignment: center; PvBadge { text: "2FA"; } }
+            if item.favourite: VerticalLayout { alignment: center; Icon { name: "star"; solid: true; size: 13px; color: Theme.star; } }
         }
     }
     ta := TouchArea {
@@ -58,7 +62,10 @@ component EntryItem inherits Rectangle {
             if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
                 VaultUi.row-clicked(item.id, event.modifiers.control || event.modifiers.meta, event.modifiers.shift);
             } else if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
-                VaultUi.row-clicked(item.id, false, false);
+                // On one of several selected entries the menu is about all of them.
+                if !item.selected {
+                    VaultUi.row-clicked(item.id, false, false);
+                }
                 root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
         }
@@ -66,9 +73,60 @@ component EntryItem inherits Rectangle {
     }
 }
 
+/// What a list says when it has nothing to show.
+export component EmptyList inherits VerticalLayout {
+    alignment: center;
+    spacing: 12px;
+    padding: 24px;
+    HorizontalLayout { alignment: center; Icon { name: VaultUi.query != "" ? "search" : VaultUi.in-bin ? "trash" : "shield"; size: 28px; color: Theme.muted; } }
+    VerticalLayout {
+        spacing: 4px;
+        Text { text: VaultUi.empty-title; font-size: 14px; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
+        Text { text: VaultUi.empty-hint; font-size: 12px; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
+    }
+    if VaultUi.can-widen: HorizontalLayout {
+        alignment: center;
+        PvButton { text: "Search all entries"; icon: "search"; height: 32px; clicked => { VaultUi.search-everywhere(); } }
+    }
+    if VaultUi.total == 0 && VaultUi.query == "" && !VaultUi.in-bin: HorizontalLayout {
+        alignment: center;
+        PvButton { text: "New entry"; icon: "plus"; height: 32px; clicked => { VaultUi.new-entry(); } }
+    }
+}
+
+/// The rows, which follow the keyboard: the entry it is on is always in view.
+component EntryRows inherits Rectangle {
+    callback menu(string, length, length);
+    private property <int> cursor: VaultUi.cursor;
+    private property <string> nav: VaultUi.nav-id;
+    changed cursor => {
+        if root.cursor >= 0 {
+            if root.cursor * RowDensity.card-height < -rows.content-y {
+                rows.content-y = -root.cursor * RowDensity.card-height;
+            } else if (root.cursor + 1) * RowDensity.card-height > rows.visible-height - rows.content-y {
+                rows.content-y = rows.visible-height - (root.cursor + 1) * RowDensity.card-height;
+            }
+        }
+    }
+    changed nav => { rows.content-y = 0px; }
+    rows := ListView {
+        width: parent.width;
+        height: parent.height;
+        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        for row in VaultUi.rows: EntryItem {
+            item: row;
+            menu(x, y) => { root.menu(row.id, x, y); }
+        }
+    }
+    PvScrollBar { page: rows.visible-height; content: VaultUi.rows.length * RowDensity.card-height; position <=> rows.content-y; }
+}
+
 export component EntryList inherits Rectangle {
     background: Theme.surface;
     callback menu(string, length, length);
+    changed width => { view.close(); }
+    changed height => { view.close(); }
     VerticalLayout {
         // Title and count
         Rectangle {
@@ -81,86 +139,113 @@ export component EntryList inherits Rectangle {
                     alignment: center;
                     spacing: 2px;
                     horizontal-stretch: 1;
-                    Text { text: VaultUi.list-title; font-size: 15px; font-weight: 700; color: Theme.text; overflow: elide; }
+                    Text { text: VaultUi.list-title; font-size: 15px; font-weight: 650; color: Theme.text; overflow: elide; }
                     Text { text: VaultUi.count-text; font-size: 11px; color: Theme.muted; overflow: elide; }
+                }
+                if VaultUi.in-bin && VaultUi.rows.length > 0 && VaultUi.query == "": VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 0;
+                    PvButton { text: "Empty"; height: 32px; pad: 12px; kind: "danger"; clicked => { VaultUi.empty-bin(); } }
                 }
                 VerticalLayout {
                     alignment: center;
                     horizontal-stretch: 0;
-                    DensityMenu { }
+                    view := ViewMenu { }
                 }
             }
             HRule { y: parent.height - 1px; }
         }
-        if VaultUi.rows.length == 0: VerticalLayout {
-            alignment: center;
-            spacing: 8px;
-            padding: 24px;
-            Icon { name: "shield"; size: 30px; color: Theme.muted; x: (parent.width - 48px - self.width) / 2; }
-            Text { text: VaultUi.empty-title; font-size: 14px; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
-            Text { text: VaultUi.empty-hint; font-size: 12px; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
-        }
-        if VaultUi.rows.length > 0: ListView {
-            for row in VaultUi.rows: EntryItem {
-                item: row;
-                menu(x, y) => { root.menu(row.id, x, y); }
-            }
+        if VaultUi.rows.length == 0: EmptyList { }
+        if VaultUi.rows.length > 0: EntryRows {
+            menu(id, x, y) => { root.menu(id, x, y); }
         }
     }
 }
 
-/// A labelled value in the detail panel, with copy and optional extra buttons (`@children`).
-component FieldCard inherits Rectangle {
+/// A labelled value in the detail panel. A click on it, or on its copy button, copies it; `extra` buttons
+/// (`@children`) go in front of that button.
+component FieldRow inherits Rectangle {
     in property <string> label;
     in property <string> value;
     in property <string> copy-what;
     in property <bool> mono: false;
-    in property <bool> secret: false;
     in property <color> value-color: Theme.text;
     in property <length> value-size: 14px;
     in property <bool> multiline: false;
-    out property <bool> hover: ta.has-hover;
-    height: body.preferred-height + 26px;
-    border-radius: Theme.radius;
-    border-width: 1px;
-    border-color: Theme.line;
-    background: ta.has-hover && root.copy-what != "" ? Theme.raised : Theme.surface;
+    /// The value is never cut short: half a one-time code is of no use.
+    in property <bool> whole: false;
+    /// Below the value: how strong the password is.
+    in property <int> rating: -1;
+    in property <string> note;
+    private property <bool> flashing: root.copy-what != "" && VaultUi.flash == VaultUi.detail.id + ":" + root.copy-what;
+    height: max(56px, body.preferred-height + 22px);
+    background: root.flashing ? Theme.accent-soft : ta.has-hover && root.copy-what != "" ? Theme.hover : transparent;
+    animate background { duration: Theme.quick; }
+    // The line above the first row falls on the card's own border.
+    HRule { y: 0; }
+    ta := TouchArea {
+        enabled: root.copy-what != "";
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { VaultUi.copy(VaultUi.detail.id, root.copy-what); }
+    }
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 8px;
-        padding-top: 10px;
-        padding-bottom: 10px;
-        spacing: 6px;
-        body := VerticalLayout {
+        padding-left: 16px;
+        padding-right: 10px;
+        spacing: 2px;
+        VerticalLayout {
+            alignment: center;
             horizontal-stretch: 1;
-            spacing: 3px;
-            Text { text: root.label; font-size: 10px; font-weight: 700; color: Theme.muted; }
-            Text {
-                text: root.value;
-                font-size: root.value-size;
-                font-family: root.mono ? Theme.font-mono : Theme.font-sans;
-                color: root.value-color;
-                wrap: root.multiline ? word-wrap : no-wrap;
-                overflow: elide;
+            body := VerticalLayout {
+                spacing: 3px;
+                Text { text: root.label; font-size: 11px; font-weight: 500; color: Theme.muted; overflow: elide; }
+                Text {
+                    text: root.value;
+                    font-size: root.value-size;
+                    font-family: root.mono ? Theme.font-mono : Theme.font-sans;
+                    color: root.value-color;
+                    wrap: root.multiline ? word-wrap : no-wrap;
+                    overflow: root.whole ? clip : elide;
+                    min-width: root.whole ? self.preferred-width : 0px;
+                }
+                if root.note != "": HorizontalLayout {
+                    padding-top: 3px;
+                    spacing: 10px;
+                    VerticalLayout { alignment: center; StrengthBar { rating: root.rating; width: 80px; } }
+                    Text { text: root.note; font-size: 11px; color: Theme.muted; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                }
             }
         }
         @children
         if root.copy-what != "": VerticalLayout {
             alignment: center;
             PvIconButton {
-                icon: "copy";
-                label: "Copy " + root.label;
+                icon: root.flashing ? "check" : "copy";
+                label: "Copy";
                 size: 30px;
                 icon-size: 15px;
                 clicked => { VaultUi.copy(VaultUi.detail.id, root.copy-what); }
             }
         }
     }
-    ta := TouchArea {
-        enabled: root.copy-what != "";
-        mouse-cursor: MouseCursor.pointer;
-        width: parent.width - 100px;
-        clicked => { VaultUi.copy(VaultUi.detail.id, root.copy-what); }
+}
+
+/// What can be done with several selected entries at once.
+component Several inherits VerticalLayout {
+    alignment: center;
+    spacing: 16px;
+    padding: 24px;
+    Text { text: VaultUi.selected-count + " entries selected"; font-size: 16px; font-weight: 650; color: Theme.text; horizontal-alignment: center; }
+    HorizontalLayout {
+        alignment: center;
+        VerticalLayout {
+            width: 220px;
+            spacing: 8px;
+            if !VaultUi.in-bin: PvButton { text: "Move to…"; icon: "folder"; clicked => { VaultUi.move-selected(); } }
+            if !VaultUi.in-bin: PvButton { text: "Delete"; icon: "trash"; kind: "danger"; clicked => { VaultUi.delete-entries(); } }
+            if VaultUi.in-bin: PvButton { text: "Restore"; icon: "restore"; clicked => { VaultUi.restore-entries(); } }
+            if VaultUi.in-bin: PvButton { text: "Delete for good…"; icon: "trash"; kind: "danger"; clicked => { VaultUi.purge-entries(); } }
+            PvButton { text: "Clear the selection"; kind: "ghost"; clicked => { VaultUi.clear-selection(); } }
+        }
     }
 }
 
@@ -170,147 +255,176 @@ export component DetailPanel inherits Rectangle {
     // With the sidebar open in a small window this panel gets little more than 240 px. Its buttons then keep
     // only their icons and the page gives up some of its padding, so nothing is pushed out of view.
     private property <bool> narrow: root.width < 400px;
+    private property <length> margin: root.narrow ? 14px : 28px;
 
-    if !VaultUi.has-detail: VerticalLayout {
+    if VaultUi.selected-count > 1: Several { }
+    if !VaultUi.has-detail && VaultUi.selected-count <= 1 && VaultUi.rows.length > 0: VerticalLayout {
         alignment: center;
-        spacing: 10px;
-        Icon { name: "shield-check"; size: 34px; color: Theme.muted; x: (parent.width - self.width) / 2; }
-        Text { text: "Select an entry to see its details."; font-size: 13px; color: Theme.muted; horizontal-alignment: center; }
+        spacing: 12px;
+        padding: 24px;
+        HorizontalLayout { alignment: center; Icon { name: "key"; size: 28px; color: Theme.muted; } }
+        Text { text: "Select an entry to see its details"; font-size: 13px; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
     }
-    if VaultUi.has-detail: ScrollView {
-        VerticalLayout {
-            padding: root.narrow ? 16px : 24px;
-            spacing: 12px;
-            // Heading
-            HorizontalLayout {
-                spacing: root.narrow ? 6px : 14px;
-                VerticalLayout { alignment: center; Monogram { letter: VaultUi.detail.initial; color-index: VaultUi.detail.color; size: root.narrow ? 38px : 48px; } }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    spacing: 2px;
-                    Text { text: VaultUi.detail.title == "" ? "(untitled)" : VaultUi.detail.title; font-size: root.narrow ? 16px : 20px; font-weight: 700; color: Theme.text; overflow: elide; }
-                    Text { text: VaultUi.detail.group-path; font-size: 12px; color: Theme.muted; overflow: elide; }
-                }
-                if !VaultUi.detail.deleted: VerticalLayout {
-                    alignment: center;
-                    PvIconButton {
-                        icon: "star";
-                        solid: VaultUi.detail.favourite;
-                        tint: VaultUi.detail.favourite ? Theme.warn : Theme.muted;
-                        label: VaultUi.detail.favourite ? "Remove from favourites" : "Add to favourites";
-                        size: root.narrow ? 30px : 40px;
-                        clicked => { VaultUi.toggle-favourite(VaultUi.detail.id); }
-                    }
-                }
-                if !VaultUi.detail.deleted && !root.narrow: VerticalLayout { alignment: center; PvButton { text: "Edit"; icon: "edit"; clicked => { VaultUi.edit-entry(VaultUi.detail.id); } } }
-                if !VaultUi.detail.deleted && root.narrow: VerticalLayout { alignment: center; PvIconButton { icon: "edit"; label: "Edit entry"; size: 30px; clicked => { VaultUi.edit-entry(VaultUi.detail.id); } } }
-                VerticalLayout {
-                    alignment: center;
-                    PvIconButton {
-                        icon: "more";
-                        label: "More actions";
-                        size: root.narrow ? 30px : 40px;
-                        clicked => { root.menu(VaultUi.detail.id, self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
-                    }
-                }
-            }
-            if VaultUi.detail.deleted: Rectangle {
-                border-radius: Theme.radius;
-                background: Theme.warn-soft;
-                height: 52px;
+    // Another entry starts at its top.
+    for shown in VaultUi.has-detail && VaultUi.selected-count <= 1 ? [VaultUi.detail.id] : []: PvScroll {
+        HorizontalLayout {
+            // On a wide screen the values stay close to their buttons.
+            alignment: center;
+            VerticalLayout {
+                width: min(root.width, 720px + 2 * root.margin);
+                padding: root.margin;
+                padding-top: root.narrow ? 14px : 24px;
+                spacing: 16px;
+                alignment: start;
+                // Heading
                 HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 10px;
-                    spacing: 10px;
-                    VerticalLayout { alignment: center; Icon { name: "trash"; size: 16px; color: Theme.warn; } }
-                    Text { text: "This entry is in the Recycle bin."; color: Theme.warn; font-size: 13px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-                    VerticalLayout { alignment: center; PvButton { text: "Restore"; icon: "restore"; height: 34px; clicked => { VaultUi.restore-entries(); } } }
-                    VerticalLayout { alignment: center; PvButton { text: "Delete forever"; kind: "danger"; height: 34px; clicked => { VaultUi.purge-entries(); } } }
-                }
-            }
-            if VaultUi.detail.username != "": FieldCard {
-                label: "USERNAME";
-                value: VaultUi.detail.username;
-                copy-what: "username";
-            }
-            if VaultUi.detail.has-password: FieldCard {
-                label: "PASSWORD";
-                value: VaultUi.revealed-password != "" ? VaultUi.revealed-password : "••••••••••••";
-                mono: true;
-                copy-what: "password";
-                value-size: 15px;
-                VerticalLayout {
-                    alignment: center;
-                    PvIconButton {
-                        icon: VaultUi.revealed-password != "" ? "eye-off" : "eye";
-                        label: VaultUi.revealed-password != "" ? "Hide password" : "Show password";
-                        size: 30px;
-                        icon-size: 15px;
-                        clicked => { VaultUi.toggle-reveal(); }
+                    spacing: root.narrow ? 6px : 14px;
+                    VerticalLayout { alignment: center; Monogram { letter: VaultUi.detail.initial; color-index: VaultUi.detail.color; size: root.narrow ? 36px : 44px; } }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text { text: VaultUi.detail.title == "" ? "(untitled)" : VaultUi.detail.title; font-size: root.narrow ? 16px : 19px; font-weight: 650; color: Theme.text; overflow: elide; }
+                        Text { text: VaultUi.detail.group-path; font-size: 12px; color: Theme.muted; overflow: elide; }
                     }
-                }
-            }
-            if VaultUi.detail.has-password: HorizontalLayout {
-                spacing: 10px;
-                padding-left: 2px;
-                StrengthBar { rating: VaultUi.detail.strength; width: 90px; y: 4px; }
-                Text { text: VaultUi.detail.strength-text; font-size: 12px; color: Theme.muted; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-            }
-            if VaultUi.detail.has-totp: FieldCard {
-                label: "ONE-TIME CODE";
-                value: VaultUi.totp-code;
-                mono: true;
-                value-size: 24px;
-                value-color: VaultUi.totp-seconds <= 5 ? Theme.warn : Theme.accent-text;
-                copy-what: "totp";
-                VerticalLayout {
-                    alignment: center;
-                    Text { text: VaultUi.totp-seconds + " s"; font-size: 12px; font-weight: 600; color: VaultUi.totp-seconds <= 5 ? Theme.warn : Theme.muted; horizontal-alignment: right; }
-                    Rectangle {
-                        width: 56px;
-                        height: 4px;
-                        border-radius: 2px;
-                        background: Theme.line;
-                        Rectangle {
-                            x: 0;
-                            width: parent.width * VaultUi.totp-seconds / max(VaultUi.totp-period, 1);
-                            border-radius: 2px;
-                            background: VaultUi.totp-seconds <= 5 ? Theme.warn : Theme.accent;
+                    HorizontalLayout {
+                        horizontal-stretch: 0;
+                        alignment: end;
+                        spacing: root.narrow ? 0px : 4px;
+                        if !VaultUi.detail.deleted: VerticalLayout {
+                            alignment: center;
+                            PvIconButton {
+                                icon: "star";
+                                solid: VaultUi.detail.favourite;
+                                tint: VaultUi.detail.favourite ? Theme.star : Theme.muted;
+                                label: VaultUi.detail.favourite ? "Remove from favourites" : "Add to favourites";
+                                size: root.narrow ? 30px : 36px;
+                                clicked => { VaultUi.toggle-favourite(VaultUi.detail.id); }
+                            }
+                        }
+                        if !VaultUi.detail.deleted && !root.narrow: VerticalLayout { alignment: center; PvButton { text: "Edit"; icon: "edit"; clicked => { VaultUi.edit-entry(VaultUi.detail.id); } } }
+                        if !VaultUi.detail.deleted && root.narrow: VerticalLayout { alignment: center; PvIconButton { icon: "edit"; label: "Edit"; size: 30px; clicked => { VaultUi.edit-entry(VaultUi.detail.id); } } }
+                        VerticalLayout {
+                            alignment: center;
+                            PvIconButton {
+                                icon: "more";
+                                label: "More";
+                                size: root.narrow ? 30px : 36px;
+                                clicked => { root.menu(VaultUi.detail.id, self.absolute-position.x + self.width - 240px, self.absolute-position.y + self.height + 4px); }
+                            }
                         }
                     }
                 }
+                if VaultUi.detail.deleted: VerticalLayout {
+                    spacing: 10px;
+                    Banner { kind: "warn"; icon: "trash"; text: "This entry is in the Recycle bin."; }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        PvButton { text: "Restore"; icon: "restore"; clicked => { VaultUi.restore-entries(); } }
+                        PvButton { text: "Delete for good…"; kind: "danger"; clicked => { VaultUi.purge-entries(); } }
+                    }
+                }
+
+                // Everything about the entry, on one card.
+                Rectangle {
+                    border-radius: Theme.radius-large;
+                    background: Theme.surface;
+                    clip: true;
+                    height: fields.preferred-height - 1px;
+                    visible: fields.preferred-height > 2px;
+                    fields := VerticalLayout {
+                        y: -1px;
+                        alignment: start;
+                        if VaultUi.detail.username != "": FieldRow {
+                            label: "Username";
+                            value: VaultUi.detail.username;
+                            copy-what: "username";
+                        }
+                        if VaultUi.detail.has-password: FieldRow {
+                            label: "Password";
+                            value: VaultUi.revealed-password != "" ? VaultUi.revealed-password : "••••••••••••";
+                            mono: true;
+                            multiline: VaultUi.revealed-password != "";
+                            copy-what: "password";
+                            rating: VaultUi.detail.strength;
+                            note: VaultUi.detail.strength-text;
+                            VerticalLayout {
+                                alignment: center;
+                                PvIconButton {
+                                    icon: VaultUi.revealed-password != "" ? "eye-off" : "eye";
+                                    label: VaultUi.revealed-password != "" ? "Hide the password (Space)" : "Show the password (Space)";
+                                    size: 30px;
+                                    icon-size: 16px;
+                                    clicked => { VaultUi.toggle-reveal(); }
+                                }
+                            }
+                        }
+                        if VaultUi.detail.has-totp: FieldRow {
+                            label: "One-time code";
+                            value: VaultUi.totp-code;
+                            mono: true;
+                            whole: true;
+                            value-size: root.narrow ? 18px : 21px;
+                            value-color: VaultUi.totp-seconds <= 5 ? Theme.warn : Theme.accent-text;
+                            copy-what: "totp";
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 5px;
+                                padding-right: 6px;
+                                Text { text: VaultUi.totp-seconds + " s"; font-size: 11px; font-weight: 600; color: VaultUi.totp-seconds <= 5 ? Theme.warn : Theme.muted; horizontal-alignment: right; }
+                                if !root.narrow: Rectangle {
+                                    width: 48px;
+                                    height: 3px;
+                                    border-radius: 1.5px;
+                                    background: Theme.line;
+                                    Rectangle {
+                                        x: 0;
+                                        width: parent.width * VaultUi.totp-seconds / max(VaultUi.totp-period, 1);
+                                        border-radius: 1.5px;
+                                        background: VaultUi.totp-seconds <= 5 ? Theme.warn : Theme.accent;
+                                    }
+                                }
+                            }
+                        }
+                        if VaultUi.detail.url != "": FieldRow {
+                            label: "Website";
+                            value: VaultUi.detail.url;
+                            copy-what: "url";
+                        }
+                        for field in VaultUi.detail.custom: FieldRow {
+                            label: field.name;
+                            value: field.protected ? "••••••••" : field.value;
+                            mono: field.protected;
+                            multiline: !field.protected;
+                            copy-what: "custom:" + field.name;
+                        }
+                        if VaultUi.detail.notes != "": FieldRow {
+                            label: "Notes";
+                            value: VaultUi.detail.notes;
+                            value-size: 13px;
+                            multiline: true;
+                            copy-what: "notes";
+                        }
+                        if VaultUi.detail.expires != "": FieldRow {
+                            label: "Expires";
+                            value: VaultUi.detail.expires;
+                            value-color: VaultUi.detail.expiry-level == 2 ? Theme.danger : VaultUi.detail.expiry-level == 1 ? Theme.warn : Theme.text;
+                        }
+                    }
+                    Rectangle {
+                        border-radius: Theme.radius-large;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                    }
+                }
+                if VaultUi.detail.tags.length > 0: HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for tag in VaultUi.detail.tags: PvBadge { text: tag; height: 24px; }
+                }
+                Text { text: VaultUi.detail.meta; font-size: 11px; color: Theme.muted; wrap: word-wrap; }
             }
-            if VaultUi.detail.url != "": FieldCard {
-                label: "WEBSITE";
-                value: VaultUi.detail.url;
-                value-color: Theme.info;
-                copy-what: "url";
-            }
-            if VaultUi.detail.expires != "": FieldCard {
-                label: "EXPIRES";
-                value: VaultUi.detail.expires;
-                value-color: VaultUi.detail.expiry-level == 2 ? Theme.danger : VaultUi.detail.expiry-level == 1 ? Theme.warn : Theme.text;
-            }
-            if VaultUi.detail.notes != "": FieldCard {
-                label: "NOTES";
-                value: VaultUi.detail.notes;
-                value-size: 13px;
-                multiline: true;
-                copy-what: "notes";
-            }
-            for field in VaultUi.detail.custom: FieldCard {
-                label: field.name.to-uppercase();
-                value: field.protected ? "••••••••" : field.value;
-                mono: field.protected;
-                copy-what: "custom:" + field.name;
-            }
-            if VaultUi.detail.tags.length > 0: HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                for tag in VaultUi.detail.tags: PvBadge { text: tag; ink: Theme.muted; fill: Theme.line; height: 24px; }
-            }
-            Text { text: VaultUi.detail.meta; font-size: 11px; color: Theme.muted; wrap: word-wrap; }
         }
     }
 }

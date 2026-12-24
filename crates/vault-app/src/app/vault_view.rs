@@ -1,20 +1,21 @@
 //! While a vault is open: what the list and detail panel show, what clicks do, saving, and locking.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use slint::ComponentHandle as _;
 use slint::{Model as _, ModelRc, SharedString, TimerMode, VecModel};
-use vault_core::{Entry, EntryId, Session, Timestamp};
-use vault_store::VaultFile;
+use vault_core::{Entry, EntryId, GroupId, Session, Timestamp};
+use vault_store::{Options, VaultFile};
 use vault_ui::{
     ChangeMaster, Confirm, CustomRow, DetailData, Editor, EntryRow, Generator, GroupPicker, Notice,
     Picker, Prefs, RowDensity, Screen, VaultUi, ViewMode,
 };
 use zeroize::Zeroizing;
 
-use super::gate::store_error;
-use super::{App, OpenVault, Prompt, State, choice, nav_item};
+use super::gate::{store_error, unique_file};
+use super::{App, OpenVault, Prompt, State, choice, nav_item, plain_path};
 use crate::browse::{self, GroupNames, Nav, Selection, Sort, SortKey};
 use crate::settings::{
     DEFAULT_COLUMNS, Density, Settings, TABLE_COLUMNS, TITLE_COLUMN, WIDEST_COLUMN, auto_min_width,
@@ -23,6 +24,9 @@ use crate::settings::{
 use crate::{strength, timefmt};
 
 fn plural(n: usize, one: &str, many: &str) -> String {
+    if n == 0 {
+        return format!("No {many}");
+    }
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
@@ -116,6 +120,24 @@ fn spaced(code: &str) -> String {
     format!("{} {}", &code[..half], &code[half..])
 }
 
+/// A row's place in the list as the interface counts, or -1 for none.
+fn row_index(position: Option<usize>) -> i32 {
+    position.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1)
+}
+
+impl OpenVault {
+    /// The row the keyboard is on: the one selected last, or -1.
+    fn cursor(&self) -> i32 {
+        row_index(
+            self.selection
+                .ids()
+                .last()
+                .and_then(|id| self.position.get(id))
+                .copied(),
+        )
+    }
+}
+
 impl App {
     // ---- opening ---------------------------------------------------------------------------------------
 
@@ -130,6 +152,9 @@ impl App {
         self.settings
             .remember(file.path(), session.vault().name(), now);
         self.save_settings();
+        // The store may know the file by another spelling of its path (on Windows it always does). The
+        // unlock screen looks the vault up in the recent list, so it has to use the same one.
+        self.gate.path = Some(file.path().to_path_buf());
         // A freshly imported vault is not purged: its old KeePass deletions were promised as restorable.
         let purged = if just_created {
             0
@@ -169,8 +194,8 @@ impl App {
             v.set_name(name.into());
             v.set_file_label(file_label.into());
             v.set_query("".into());
-            v.set_status("Saved locally".into());
         });
+        self.show_saved(true);
         self.show_screen(Screen::Vault);
         self.update_auto_lock_text();
         self.refresh_all();
@@ -198,8 +223,14 @@ impl App {
 
     pub(crate) fn refresh_nav(&mut self) {
         let now = self.now();
-        let Some(ov) = self.open_vault() else { return };
+        let Some(ov) = self.open_vault_mut() else {
+            return;
+        };
         let lines = browse::nav_lines(ov.session.vault(), now);
+        // The group or tag being looked at may be gone (deleted, or its last entry was).
+        if !lines.iter().any(|l| l.id == ov.nav.id()) {
+            ov.nav = Nav::All;
+        }
         let items: Vec<_> = lines.iter().map(nav_item).collect();
         let id = ov.nav.id();
         self.with_ui(|ui| {
@@ -251,11 +282,15 @@ impl App {
                 plural(n, "match", "matches"),
                 ov.query.trim()
             );
-            if ov.sort.explicit {
+            if n == 0 {
+                base
+            } else if ov.sort.explicit {
                 format!("{base} · sorted by {}", ov.sort.key.label())
             } else {
                 format!("{base} · best matches first")
             }
+        } else if n == 0 {
+            plural(n, "entry", "entries")
         } else {
             format!(
                 "{} · sorted by {}{}",
@@ -273,6 +308,14 @@ impl App {
         let sort_key = ov.sort.key.key();
         let descending = ov.sort.descending;
         let selected = i32::try_from(ov.selection.len()).unwrap_or(i32::MAX);
+        let cursor = ov.cursor();
+        let search_hint = match &ov.nav {
+            Nav::All => "Search all entries".to_owned(),
+            Nav::Bin => "Search the Recycle bin".to_owned(),
+            _ => format!("Search in {title}"),
+        };
+        // A search that finds nothing in one group can be tried again everywhere.
+        let can_widen = searching && n == 0 && ov.nav != Nav::All;
         self.rows.set_vec(rows);
         self.with_ui(|ui| {
             let v = ui.global::<VaultUi>();
@@ -286,6 +329,9 @@ impl App {
             push_columns(&v, &self.settings);
             v.set_sort_descending(descending);
             v.set_selected_count(selected);
+            v.set_cursor(cursor);
+            v.set_search_hint(search_hint.into());
+            v.set_can_widen(can_widen);
         });
         self.refresh_detail();
     }
@@ -318,7 +364,12 @@ impl App {
         let count = i32::try_from(now_selected.len()).unwrap_or(i32::MAX);
         ov.shown_selected = now_selected;
         ov.revealed = false;
-        self.with_ui(|ui| ui.global::<VaultUi>().set_selected_count(count));
+        let cursor = ov.cursor();
+        self.with_ui(|ui| {
+            let v = ui.global::<VaultUi>();
+            v.set_selected_count(count);
+            v.set_cursor(cursor);
+        });
         self.refresh_detail();
     }
 
@@ -478,6 +529,36 @@ impl App {
         self.refresh_selection();
     }
 
+    /// Selects every entry shown (Ctrl+A).
+    pub(crate) fn select_all(&mut self) {
+        if let Some(ov) = self.open_vault_mut() {
+            let order = ov.order.clone();
+            ov.selection.select_all(&order);
+        }
+        self.refresh_selection();
+    }
+
+    /// Selects the first or the last entry shown (Home and End).
+    pub(crate) fn jump_selection(&mut self, to_end: bool) {
+        if let Some(ov) = self.open_vault_mut() {
+            let order = ov.order.clone();
+            ov.selection.jump(to_end, &order);
+        }
+        self.refresh_selection();
+    }
+
+    /// Enter in the search box: go to the results, starting at the first one.
+    pub(crate) fn search_accepted(&mut self) {
+        if self.open_vault().is_some_and(|ov| ov.selection.is_empty()) {
+            self.jump_selection(false);
+        }
+    }
+
+    /// Nothing was found in one group: look for the same words in the whole vault.
+    pub(crate) fn search_everywhere(&mut self) {
+        self.pick_nav(&Nav::All.id());
+    }
+
     pub(crate) fn clear_selection(&mut self) {
         if let Some(ov) = self.open_vault_mut() {
             ov.selection.clear();
@@ -518,6 +599,9 @@ impl App {
                 .and_then(|ov| ov.selection.single())
                 .ok_or(())
         }) else {
+            if self.is_open() {
+                self.toast("Select one entry first.", false);
+            }
             return;
         };
         let Some(ov) = self.open_vault() else { return };
@@ -585,6 +669,8 @@ impl App {
             Ok(value) => {
                 self.save_vault();
                 self.refresh_all();
+                // Entries this brought into view (a duplicate, one from the bin) have no strength yet.
+                self.start_strength();
                 Some(value)
             }
             Err(e) => {
@@ -748,34 +834,96 @@ impl App {
         self.with_ui(|ui| ui.global::<GroupPicker>().set_open(false));
     }
 
+    /// "New group": inside the group being looked at, or else at the top.
     pub(crate) fn add_group(&mut self) {
         let Some(ov) = self.open_vault() else { return };
-        let vault = ov.session.vault();
-        let (parent, body) = match &ov.nav {
-            Nav::Group(g) => (
-                *g,
-                format!(
-                    "It will be created inside “{}”.",
-                    vault.group(*g).map_or("", |g| g.name.as_str())
-                ),
-            ),
-            _ => (
-                vault.root(),
-                "It will be created at the top level.".to_owned(),
-            ),
+        let parent = match &ov.nav {
+            Nav::Group(g) => *g,
+            _ => ov.session.vault().root(),
         };
-        self.prompt = Some(Prompt::NewGroup(parent));
-        self.with_ui(|ui| {
-            let c = ui.global::<Confirm>();
-            c.set_heading("New group".into());
-            c.set_body(body.into());
-            c.set_accept_label("Create group".into());
-            c.set_alternate_label("".into());
-            c.set_dangerous(false);
-            c.set_input_label("Group name".into());
-            c.set_input("".into());
-            c.set_open(true);
-        });
+        self.ask_for_group(parent);
+    }
+
+    /// "New group inside" from a group's own menu.
+    pub(crate) fn add_group_in(&mut self, id: &str) {
+        if let Some(Nav::Group(parent)) = Nav::parse(id) {
+            self.ask_for_group(parent);
+        }
+    }
+
+    fn ask_for_group(&mut self, parent: GroupId) {
+        let Some(ov) = self.open_vault() else { return };
+        let vault = ov.session.vault();
+        let body = if parent == vault.root() {
+            String::new()
+        } else {
+            format!(
+                "It will be created inside “{}”.",
+                vault.group(parent).map_or("", |g| g.name.as_str())
+            )
+        };
+        self.ask_for_text(
+            Prompt::NewGroup(parent),
+            "New group",
+            &body,
+            "Create group",
+            "Group name",
+            "",
+        );
+    }
+
+    pub(crate) fn rename_group(&mut self, id: &str) {
+        let Some(Nav::Group(group)) = Nav::parse(id) else {
+            return;
+        };
+        let Some(name) = self
+            .open_vault()
+            .and_then(|ov| ov.session.vault().group(group))
+            .map(|g| g.name.clone())
+        else {
+            return;
+        };
+        self.ask_for_text(
+            Prompt::RenameGroup(group),
+            "Rename group",
+            "",
+            "Rename",
+            "Group name",
+            &name,
+        );
+    }
+
+    /// Asks before a group goes to the recycle bin, with everything in it.
+    pub(crate) fn delete_group(&mut self, id: &str) {
+        let Some(Nav::Group(group)) = Nav::parse(id) else {
+            return;
+        };
+        let Some(ov) = self.open_vault() else { return };
+        let vault = ov.session.vault();
+        let Some(name) = vault.group(group).map(|g| g.name.clone()) else {
+            return;
+        };
+        let entries = vault
+            .entries_in(group, true)
+            .iter()
+            .filter(|e| !e.is_deleted())
+            .count();
+        let body = if entries == 0 {
+            "There are no entries in it.".to_owned()
+        } else {
+            format!(
+                "Its {} to the Recycle bin. Restoring an entry from there brings its group back.",
+                plural(entries, "entry goes", "entries go")
+            )
+        };
+        self.ask(
+            Prompt::DeleteGroup(group),
+            &format!("Delete the group “{name}”?"),
+            &body,
+            "Delete group",
+            "",
+            true,
+        );
     }
 
     // ---- saving ------------------------------------------------------------------------------------------
@@ -790,11 +938,8 @@ impl App {
         }
         let result = ov.file.save_session(&mut ov.session);
         ov.save_failed = result.is_err();
-        let (status, ok) = match &result {
-            Ok(_) => ("Saved locally", true),
-            Err(_) => ("Not saved: your latest changes are only in memory", false),
-        };
-        self.with_ui(|ui| ui.global::<VaultUi>().set_status(status.into()));
+        let ok = result.is_ok();
+        self.show_saved(ok);
         match result {
             Ok(_) => {}
             Err(vault_store::Error::ExternalChange) => self.ask(
@@ -808,6 +953,27 @@ impl App {
             Err(e) => self.toast(&format!("Could not save: {}", store_error(&e)), true),
         }
         ok
+    }
+
+    /// Says at the bottom of the window whether the file holds the latest changes.
+    pub(crate) fn show_saved(&self, ok: bool) {
+        let status = if ok {
+            "Saved locally"
+        } else {
+            "Not saved: your latest changes are only in memory"
+        };
+        self.with_ui(|ui| {
+            let v = ui.global::<VaultUi>();
+            v.set_status(status.into());
+            v.set_save_failed(!ok);
+        });
+    }
+
+    /// "Save now", offered while the last save failed.
+    pub(crate) fn save_now(&mut self) {
+        if self.save_vault() {
+            self.toast("Saved.", false);
+        }
     }
 
     // ---- prompts -------------------------------------------------------------------------------------------
@@ -846,16 +1012,14 @@ impl App {
                 match ov.file.save_session_overwriting(&mut ov.session) {
                     Ok(_) => {
                         ov.save_failed = false;
-                        self.with_ui(|ui| {
-                            ui.global::<VaultUi>().set_status("Saved locally".into());
-                        });
+                        self.show_saved(true);
                     }
                     Err(e) => self.toast(&format!("Could not save: {}", store_error(&e)), true),
                 }
             }
-            Prompt::LockUnsaved => self.lock(Some(
-                "Locked. Changes that could not be saved were discarded.",
-            )),
+            Prompt::LockUnsaved => {
+                self.close_vault("Locked. Changes that could not be saved were discarded.");
+            }
             Prompt::WeakMaster => {
                 if let Some((password, source)) = self.create.pending.take() {
                     let name = self.with_ui_value(|ui| {
@@ -873,6 +1037,30 @@ impl App {
                     self.pick_nav(&Nav::Group(id).id());
                 }
             }
+            Prompt::RenameGroup(id) => {
+                let name = input.trim().to_owned();
+                if name.is_empty() {
+                    return self.toast("A group needs a name.", true);
+                }
+                if self
+                    .change(|v, now| v.rename_group(id, &name, now))
+                    .is_some()
+                {
+                    self.toast_saved("Group renamed.");
+                }
+            }
+            Prompt::DeleteGroup(id) => {
+                if self.change(|v, now| v.delete_group(id, now)).is_some() {
+                    self.toast_saved("Group deleted. Its entries are in the Recycle bin.");
+                }
+            }
+            Prompt::DiscardEdit => self.close_editor(),
+            Prompt::Quit => {
+                self.shutdown();
+                if let Some(quit) = &self.hooks.quit {
+                    quit();
+                }
+            }
             Prompt::Info => {}
         }
     }
@@ -880,9 +1068,9 @@ impl App {
     pub(crate) fn prompt_alternate(&mut self) {
         self.close_confirm();
         if let Some(Prompt::ExternalChange) = self.prompt.take() {
-            self.lock(Some(
+            self.close_vault(
                 "Locked. Your unsaved changes were discarded and the file was left as it is.",
-            ));
+            );
         }
     }
 
@@ -894,7 +1082,7 @@ impl App {
         }
     }
 
-    fn clear_confirm_input(&self) {
+    pub(crate) fn clear_confirm_input(&self) {
         self.with_ui(|ui| {
             let c = ui.global::<Confirm>();
             c.set_input_label(SharedString::new());
@@ -932,14 +1120,56 @@ impl App {
         }
     }
 
-    /// Locks now: takes the clipboard back, drops the vault from memory, and shows the unlock screen.
-    /// `message` is shown there.
+    /// Locks now, without asking anything: nobody may be there to answer (the idle timer), or the window
+    /// is already on its way out. `message` is shown on the unlock screen, together with what was lost, if
+    /// anything was.
     pub fn lock(&mut self, message: Option<&str>) {
         if !self.is_open() {
             return;
         }
-        // Make a last attempt to save; if it fails the user was already told when it happened.
-        self.save_vault();
+        let mut lines: Vec<String> = message.map(str::to_owned).into_iter().collect();
+        if self.editor_changed() {
+            lines.push("The entry you were editing was not saved.".to_owned());
+        }
+        if !self.save_vault() {
+            lines.push(self.rescue().map_or_else(
+                || "Your latest changes could not be saved and are lost.".to_owned(),
+                |copy| {
+                    format!(
+                        "Your latest changes could not be saved to the vault file. A copy that has them is in {}.",
+                        copy.display()
+                    )
+                },
+            ));
+        }
+        self.close_vault(&lines.join(" "));
+    }
+
+    /// The vault cannot be saved to its own file and has to close anyway: writes a copy, encrypted like the
+    /// vault itself, beside it or else beside the settings. Returns where it is.
+    fn rescue(&self) -> Option<PathBuf> {
+        let ov = self.open_vault()?;
+        let sealed = ov.session.seal().ok()?;
+        let vault = ov.file.path();
+        let stem = vault
+            .file_stem()
+            .map_or_else(|| "Vault".to_owned(), |s| s.to_string_lossy().into_owned());
+        [vault.parent(), self.paths.settings_file.parent()]
+            .into_iter()
+            .flatten()
+            .find_map(|folder| {
+                let path = unique_file(folder, &format!("{stem} (recovered)"));
+                VaultFile::create(&path, &sealed.bytes, Options::default()).ok()?;
+                Some(plain_path(&path))
+            })
+    }
+
+    /// Takes the clipboard back, drops the vault from memory with any changes that are not in its file, and
+    /// shows the unlock screen with `message`.
+    fn close_vault(&mut self, message: &str) {
+        if !self.is_open() {
+            return;
+        }
         let _ = self.clip.take_back();
         self.state = State::Closed;
         self.stop_tick();
@@ -972,8 +1202,11 @@ impl App {
             v.set_query("".into());
             v.set_nav(ModelRc::new(VecModel::from(Vec::new())));
         });
+        self.clear_confirm_input();
         self.picker = None;
-        self.show_gate(message);
+        self.change_key = None;
+        self.show_gate(Some(message));
+        self.remember_window();
         if let Some(hook) = &self.hooks.open_changed {
             hook(false);
         }

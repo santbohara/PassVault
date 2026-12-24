@@ -7,6 +7,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// What every vault file's name ends in.
+pub const VAULT_EXTENSION: &str = "pvault";
+
 /// Directories with more entries than this are cut off (the rest are not shown).
 const MAX_ITEMS: usize = 5000;
 
@@ -191,8 +194,9 @@ impl Browser {
         }
     }
 
-    /// The full path for a new file: the name must be a plain file name, must not exist yet, and gets
-    /// `extension` added if it has none.
+    /// The full path for a new file: the name must be a plain file name and must not exist yet. A vault
+    /// always ends in `.pvault`, whatever dots its name holds ("J. Smith"): a file without it would not be
+    /// listed when the user wants to open it. Other files get `extension` only if they have none.
     ///
     /// # Errors
     /// A message for the user.
@@ -201,7 +205,13 @@ impl Browser {
             return Err("Open a drive first.".to_owned());
         }
         let mut name = plain_name(name)?.to_owned();
-        if Path::new(&name).extension().is_none() {
+        let own = Path::new(&name).extension();
+        let complete = if extension == VAULT_EXTENSION {
+            own.is_some_and(|e| e.eq_ignore_ascii_case(extension))
+        } else {
+            own.is_some()
+        };
+        if !complete {
             name = format!("{name}.{extension}");
         }
         let path = self.folder.join(&name);
@@ -224,8 +234,49 @@ fn plain_name(name: &str) -> Result<&str, String> {
         || name.chars().any(char::is_control);
     if bad {
         Err("Type just a file name, without folders.".to_owned())
+    } else if cfg!(windows) && !windows_accepts(name) {
+        Err("Windows does not allow that file name. Try one without < > : \" | ? *".to_owned())
     } else {
         Ok(name)
+    }
+}
+
+/// Whether Windows can use this as a file name. A colon is the dangerous one: Windows would quietly write
+/// the vault into a hidden part ("alternate stream") of another file.
+fn windows_accepts(name: &str) -> bool {
+    let device = name.split('.').next().unwrap_or(name).trim_end();
+    let reserved = ["CON", "PRN", "AUX", "NUL"]
+        .iter()
+        .any(|d| device.eq_ignore_ascii_case(d))
+        || (device.len() == 4
+            && device.is_char_boundary(3)
+            && (device[..3].eq_ignore_ascii_case("COM")
+                || device[..3].eq_ignore_ascii_case("LPT"))
+            && device.ends_with(|c: char| c.is_ascii_digit() && c != '0'));
+    !reserved && !name.contains(['<', '>', ':', '"', '|', '?', '*']) && !name.ends_with(['.', ' '])
+}
+
+/// A file name (without an extension) made from a vault's name: what no system allows becomes a dash.
+/// Empty if nothing usable is left.
+#[must_use]
+pub fn file_stem_for(vault_name: &str) -> String {
+    let stem: String = vault_name
+        .trim()
+        .chars()
+        .take(80)
+        .map(|c| {
+            if c.is_control() || r#"/\<>:"|?*"#.contains(c) {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let stem = stem.trim_matches(['.', ' ', '-']);
+    if windows_accepts(stem) {
+        stem.to_owned()
+    } else {
+        String::new()
     }
 }
 
@@ -380,10 +431,18 @@ mod tests {
             b.new_file("fresh", "pvault").unwrap(),
             dir.join("fresh.pvault")
         );
+        // A dot in the name is not an extension: the vault must still be listed among the vaults later.
         assert_eq!(
-            b.new_file("fresh.vault2", "pvault").unwrap(),
-            dir.join("fresh.vault2")
+            b.new_file("J. Smith", "pvault").unwrap(),
+            dir.join("J. Smith.pvault")
         );
+        assert_eq!(
+            b.new_file("Work.PVAULT", "pvault").unwrap(),
+            dir.join("Work.PVAULT")
+        );
+        // A key file may be called anything.
+        assert_eq!(b.new_file("my.bin", "key").unwrap(), dir.join("my.bin"));
+        assert_eq!(b.new_file("my", "key").unwrap(), dir.join("my.key"));
         assert_eq!(
             b.new_file("  spaced  ", "pvault").unwrap(),
             dir.join("spaced.pvault")
@@ -402,6 +461,26 @@ mod tests {
             assert!(b.new_file(bad, "pvault").is_err(), "{bad:?}");
         }
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn names_windows_cannot_use_are_recognised() {
+        for good in ["Personal", "J. Smith", "COM10", "console", "Arbeit größer"] {
+            assert!(windows_accepts(good), "{good:?}");
+        }
+        for bad in ["a:b", "what?", "a*", "NUL", "con.pvault", "Lpt1", "ends."] {
+            assert!(!windows_accepts(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_vaults_name_becomes_a_usable_file_name() {
+        assert_eq!(file_stem_for("  Work  "), "Work");
+        assert_eq!(file_stem_for("Home/Office: 2026"), "Home-Office- 2026");
+        assert_eq!(file_stem_for("J. Smith"), "J. Smith");
+        for nothing in ["", "...", "//", "nul"] {
+            assert_eq!(file_stem_for(nothing), "", "{nothing:?}");
+        }
     }
 
     #[cfg(unix)]

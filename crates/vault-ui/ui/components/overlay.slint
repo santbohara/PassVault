@@ -1,10 +1,14 @@
-import { Theme } from "../theme.slint";
+import { Theme, Tip } from "../theme.slint";
 import { Icon } from "../icons.slint";
 import { PvIconButton } from "button.slint";
+import { HRule } from "controls.slint";
 
-/// A dialog: a dimmed backdrop that blocks the window behind it, and a card in the middle. `@children`
-/// are the card's body. Escape (even from inside a text box) or a click outside dismisses it unless
+/// A dialog: a card in the middle of the window that keeps clicks and keys away from everything behind it.
+/// `@children` are the card's body. Escape (even from inside a text box) or a click outside dismisses it unless
 /// `dismissable` is false. A dialog can handle more keys with `extra-key`.
+///
+/// The window dims what is behind the first dialog (see `main.slint`). A dialog on top of another one sets `over`
+/// and dims that one itself; the lower one sets `covered`, and gets the keyboard back when it is uncovered.
 export component PvModal inherits Rectangle {
     in property <string> heading;
     in property <string> subheading;
@@ -13,31 +17,56 @@ export component PvModal inherits Rectangle {
     in property <length> card-height: 0px;
     in property <bool> dismissable: true;
     in property <bool> show-close: true;
+    in property <bool> over: false;
+    in property <bool> covered: false;
     callback dismissed;
     callback extra-key(KeyEvent) -> EventResult;
+    /// The dialog has the keyboard now. This is the place to pass it on to a text box: a dialog's own `init`
+    /// runs before the one here, which would take the keyboard away again.
+    callback opened;
+    // The card fades in and rises a little. A fade needs a state to start from, so it begins one frame later.
+    private property <bool> arrived: !Theme.motion;
 
-    background: Theme.dark ? #000000B3 : #0F172A66;
-    init => { keys.focus(); }
+    init => { keys.focus(); root.opened(); }
+    changed covered => {
+        if !root.covered {
+            keys.focus();
+        }
+    }
+    Timer {
+        interval: 10ms;
+        running: !root.arrived;
+        triggered => { root.arrived = true; }
+    }
 
+    if root.over: Rectangle {
+        background: Theme.scrim;
+        opacity: root.arrived ? 1 : 0;
+        animate opacity { duration: Theme.calm; }
+    }
     TouchArea {
         clicked => {
             if root.dismissable {
                 root.dismissed();
             }
         }
+        // What is behind must not scroll either.
+        scroll-event(event) => { return accept; }
     }
 
     card := Rectangle {
         width: min(root.card-width, root.width - 32px);
         height: root.card-height > 0 ? min(root.card-height, root.height - 32px) : min(content.preferred-height, root.height - 32px);
         x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
+        y: (root.height - self.height) / 2 + (root.arrived ? 0px : 10px);
+        opacity: root.arrived ? 1 : 0;
+        animate y, opacity { duration: Theme.calm; easing: ease-out; }
         background: Theme.surface;
         border-radius: Theme.radius-large;
         border-width: 1px;
         border-color: Theme.line;
         drop-shadow-blur: 32px;
-        drop-shadow-color: #00000066;
+        drop-shadow-color: Theme.shadow;
         drop-shadow-offset-y: 8px;
         clip: true;
 
@@ -47,6 +76,15 @@ export component PvModal inherits Rectangle {
         keys := FocusScope {
             width: parent.width;
             height: parent.height;
+            accessible-role: groupbox;
+            accessible-label: root.heading;
+            // A one-line text box keeps every Enter to itself, so Ctrl+Enter is taken before it gets there.
+            capture-key-pressed(event) => {
+                if event.text == Key.Return && (event.modifiers.control || event.modifiers.meta) {
+                    return root.extra-key(event);
+                }
+                return reject;
+            }
             key-pressed(event) => {
                 if event.text == Key.Escape && root.dismissable {
                     root.dismissed();
@@ -58,7 +96,8 @@ export component PvModal inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 if root.heading != "": Rectangle {
-                    height: root.subheading != "" ? 68px : 56px;
+                    height: root.subheading != "" ? 64px : 54px;
+                    vertical-stretch: 0;
                     HorizontalLayout {
                         padding-left: 24px;
                         padding-right: 12px;
@@ -67,19 +106,45 @@ export component PvModal inherits Rectangle {
                             horizontal-stretch: 1;
                             alignment: center;
                             spacing: 2px;
-                            Text { text: root.heading; font-size: 17px; font-weight: 700; color: Theme.text; overflow: elide; }
+                            Text { text: root.heading; font-size: 16px; font-weight: 650; color: Theme.text; overflow: elide; }
                             if root.subheading != "": Text { text: root.subheading; font-size: 12px; color: Theme.muted; overflow: elide; }
                         }
                         if root.show-close && root.dismissable: VerticalLayout {
                             alignment: center;
-                            PvIconButton { icon: "close"; label: "Close"; size: 34px; icon-size: 16px; clicked => { root.dismissed(); } }
+                            PvIconButton { icon: "close"; label: "Close"; size: 32px; icon-size: 16px; clicked => { root.dismissed(); } }
                         }
                     }
-                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
                 }
                 @children
             }
         }
+    }
+}
+
+/// The strip with a dialog's buttons, at the bottom of its card. The buttons go at the right; `note` is a line
+/// of text at the left.
+export component PvFooter inherits Rectangle {
+    in property <string> note;
+    in property <bool> note-is-error: false;
+    height: 60px;
+    vertical-stretch: 0;
+    background: Theme.raised;
+    HRule { y: 0; }
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 8px;
+        Text {
+            text: root.note;
+            font-size: 12px;
+            font-weight: root.note-is-error ? 600 : 400;
+            color: root.note-is-error ? Theme.danger : Theme.muted;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        @children
     }
 }
 
@@ -88,30 +153,72 @@ export component PvModal inherits Rectangle {
 export component Toast inherits Rectangle {
     in property <string> text;
     in property <bool> error: false;
+    // What is on screen while the message fades away, after `text` is already empty.
+    private property <string> last;
+    private property <bool> last-error;
+    changed text => {
+        if root.text != "" {
+            root.last = root.text;
+            root.last-error = root.error;
+        }
+    }
+    private property <string> shown: root.text != "" ? root.text : root.last;
+    private property <bool> bad: root.text != "" ? root.error : root.last-error;
 
     pill := Rectangle {
-        visible: root.text != "";
-        height: 40px;
-        width: min(root.width - 32px, label.preferred-width + 56px);
+        opacity: root.text != "" ? 1 : 0;
+        animate opacity { duration: Theme.calm; }
+        visible: self.opacity > 0;
+        height: max(40px, label.preferred-height + 20px);
+        width: min(root.width - 32px, 560px, label.preferred-width + 60px);
         x: (root.width - self.width) / 2;
-        y: root.height - self.height - 44px;
-        border-radius: 20px;
-        background: root.error ? Theme.danger : Theme.dark ? #E9EDF2 : #161A20;
+        y: root.height - self.height - 44px + (root.text != "" ? 0px : 6px);
+        animate y { duration: Theme.calm; easing: ease-out; }
+        border-radius: 12px;
+        background: root.bad ? Theme.danger-solid : Theme.text;
         drop-shadow-blur: 16px;
-        drop-shadow-color: #00000055;
+        drop-shadow-color: Theme.shadow;
         drop-shadow-offset-y: 4px;
         accessible-role: AccessibleRole.text;
         accessible-label: root.text;
+        Icon {
+            x: 16px;
+            y: (parent.height - self.height) / 2;
+            size: 16px;
+            name: root.bad ? "alert" : "check";
+            color: label.color;
+        }
         label := Text {
-            text: root.text;
-            color: root.error ? #FFFFFF : Theme.dark ? #161A20 : #FFFFFF;
+            text: root.shown;
+            color: root.bad ? Theme.on-danger : Theme.surface;
             font-size: 13px;
+            font-weight: 500;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            x: 42px;
+            width: parent.width - 60px;
+        }
+    }
+}
+
+/// The name of a button that shows only an icon, while the mouse rests on it. Fill the window with it.
+export component TipBubble inherits Rectangle {
+    private property <bool> above: Tip.y + bubble.height + 14px > root.height;
+    bubble := Rectangle {
+        visible: Tip.text != "";
+        width: words.preferred-width + 18px;
+        height: 26px;
+        x: Math.clamp(Tip.x - self.width / 2, 6px, Math.max(root.width - self.width - 6px, 6px));
+        y: root.above ? Tip.y - Tip.clear - self.height - 6px : Tip.y + 6px;
+        border-radius: Theme.radius-small;
+        background: Theme.text;
+        words := Text {
+            text: Tip.text;
+            color: Theme.surface;
+            font-size: 12px;
             font-weight: 500;
             horizontal-alignment: center;
             vertical-alignment: center;
-            overflow: elide;
-            x: 28px;
-            width: parent.width - 56px;
         }
     }
 }
@@ -119,12 +226,21 @@ export component Toast inherits Rectangle {
 /// A curtain with a moving bar, shown while something slow runs (key derivation can take seconds).
 export component BusyCurtain inherits Rectangle {
     in property <string> text;
-    visible: root.text != "";
-    background: Theme.dark ? #000000B3 : #0F172A66;
-    TouchArea { }
+    private property <string> last;
+    changed text => {
+        if root.text != "" {
+            root.last = root.text;
+        }
+    }
+    opacity: root.text != "" ? 1 : 0;
+    animate opacity { duration: Theme.calm; }
+    visible: self.opacity > 0;
+    background: Theme.scrim;
+    // Once the work is done the fading curtain is no longer in the way.
+    TouchArea { enabled: root.text != ""; mouse-cursor: MouseCursor.wait; }
     Rectangle {
         width: 320px;
-        height: 96px;
+        height: 92px;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         background: Theme.surface;
@@ -136,7 +252,7 @@ export component BusyCurtain inherits Rectangle {
             spacing: 14px;
             padding-left: 24px;
             padding-right: 24px;
-            Text { text: root.text; color: Theme.text; font-size: 14px; font-weight: 600; horizontal-alignment: center; }
+            Text { text: root.text != "" ? root.text : root.last; color: Theme.text; font-size: 14px; font-weight: 600; horizontal-alignment: center; }
             Rectangle {
                 height: 4px;
                 border-radius: 2px;

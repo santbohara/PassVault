@@ -2,11 +2,15 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icon } from "../icons.slint";
 import { Choice } from "../state.slint";
+import { MenuFrame } from "menu.slint";
+import { PvScrollBar } from "scroll.slint";
 
-/// A drop-down list of choices (groups, for example). Shows `label` and opens a list; `depth` indents.
+/// A drop-down list of choices (groups, for example). Shows `label` and opens a list; `depth` indents. With the
+/// keyboard: Up and Down go through the choices, Space or Enter opens the list.
 export component PvSelect inherits Rectangle {
     in property <[Choice]> choices;
     in property <string> label;
+    in property <int> current: -1;
     in property <string> icon: "folder";
     /// The tallest the list may be. A longer list scrolls.
     in property <length> max-list-height: 260px;
@@ -18,18 +22,29 @@ export component PvSelect inherits Rectangle {
     private property <bool> open-upward: root.window-height > 0px
         && root.absolute-position.y + root.height + 4px + root.list-height > root.window-height - 8px;
 
-    height: 40px;
+    height: Theme.control;
     border-radius: Theme.radius;
-    border-width: 1px;
-    border-color: opener.has-hover ? Theme.accent : Theme.line;
+    border-width: fs.has-focus ? 2px : 1px;
+    border-color: fs.has-focus || opener.has-hover ? Theme.accent : Theme.line;
     background: Theme.surface;
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-action-default => { list.show(); }
     HorizontalLayout {
-        padding-left: 12px;
+        padding-left: 11px;
         padding-right: 10px;
         spacing: 8px;
-        Icon { name: root.icon; size: 16px; color: Theme.muted; y: (parent.height - self.height) / 2; }
+        if root.icon != "": Icon { name: root.icon; size: 16px; color: Theme.muted; y: (parent.height - self.height) / 2; }
         Text { text: root.label; font-size: 14px; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
         Icon { name: "chevron-down"; size: 16px; color: Theme.muted; y: (parent.height - self.height) / 2; }
+    }
+    fs := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.DownArrow && root.current < root.choices.length - 1 { root.picked(root.current + 1); return accept; }
+            if event.text == Key.UpArrow && root.current > 0 { root.picked(root.current - 1); return accept; }
+            if event.text == " " || event.text == "\n" { list.show(); return accept; }
+            return reject;
+        }
     }
     opener := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { list.show(); } }
 
@@ -39,38 +54,41 @@ export component PvSelect inherits Rectangle {
         width: root.width;
         height: root.list-height;
         close-policy: close-on-click-outside;
-        Rectangle {
-            background: Theme.surface;
-            border-radius: Theme.radius;
-            border-width: 1px;
-            border-color: Theme.line;
-            drop-shadow-blur: 16px;
-            drop-shadow-color: #00000044;
-            ScrollView {
-                VerticalLayout {
-                    padding: 6px;
-                    spacing: 1px;
-                    for choice[i] in root.choices: Rectangle {
-                        height: 33px;
-                        border-radius: 8px;
-                        background: ta.has-hover ? Theme.hover : transparent;
-                        Text {
-                            x: 10px + choice.depth * 16px;
-                            width: parent.width - 20px - choice.depth * 16px;
-                            text: choice.label;
-                            font-size: 13px;
-                            color: Theme.text;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-                        ta := TouchArea {
-                            mouse-cursor: MouseCursor.pointer;
-                            clicked => {
-                                root.picked(i);
-                                list.close();
+        MenuFrame {
+            Rectangle {
+                view := ScrollView {
+                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        alignment: start;
+                        for choice[i] in root.choices: Rectangle {
+                            height: 34px;
+                            border-radius: Theme.radius-small;
+                            background: ta.has-hover ? Theme.hover : i == root.current ? Theme.accent-soft : transparent;
+                            Text {
+                                x: 10px + choice.depth * 16px;
+                                width: parent.width - 20px - choice.depth * 16px;
+                                text: choice.label;
+                                font-size: 13px;
+                                font-weight: i == root.current ? 600 : 400;
+                                color: i == root.current ? Theme.accent-text : Theme.text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            ta := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => {
+                                    root.picked(i);
+                                    list.close();
+                                }
                             }
                         }
                     }
+                }
+                PvScrollBar {
+                    page: view.visible-height;
+                    content: view.content-height;
+                    position <=> view.content-y;
                 }
             }
         }
