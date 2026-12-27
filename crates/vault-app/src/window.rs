@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use slint::winit_030::{CustomApplicationHandler, EventResult, WinitWindowAccessor as _, winit};
 use slint::{ComponentHandle as _, LogicalSize, Timer};
-use vault_ui::{AppWindow, Screen, Shell, Theme};
+use vault_ui::{AppTray, AppWindow, Screen, Shell, Theme, TrayState};
 
 /// A window size in logical pixels (the scale of the screen is already taken out).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -444,6 +444,8 @@ const FRAME: (f32, f32) = (15.0, 38.0);
 pub struct PlaceAtStart {
     /// The interface, filled in once it has been built.
     pub ui: Rc<OnceCell<slint::Weak<AppWindow>>>,
+    /// The tray icon, filled in the same way.
+    pub tray: Rc<OnceCell<slint::Weak<AppTray>>>,
 }
 
 impl std::fmt::Debug for PlaceAtStart {
@@ -454,10 +456,17 @@ impl std::fmt::Debug for PlaceAtStart {
 
 impl CustomApplicationHandler for PlaceAtStart {
     fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) -> EventResult {
+        let monitor = event_loop
+            .primary_monitor()
+            .or_else(|| event_loop.available_monitors().next());
+        // A program that starts in the tray has no window to ask, so the screen says which size fits.
+        if let Some(tray) = self.tray.get().and_then(slint::Weak::upgrade)
+            && let Some(monitor) = monitor.as_ref()
+        {
+            fit_tray_icon(&tray, monitor.scale_factor());
+        }
         if let Some(ui) = self.ui.get().and_then(slint::Weak::upgrade)
-            && let Some(monitor) = event_loop
-                .primary_monitor()
-                .or_else(|| event_loop.available_monitors().next())
+            && let Some(monitor) = monitor
         {
             let shell = ui.global::<Shell>();
             let (width, height) = if wants_small(shell.get_screen()) {
@@ -480,6 +489,48 @@ impl CustomApplicationHandler for PlaceAtStart {
         EventResult::Propagate
     }
 }
+
+/// Which tray picture to use. Windows shrinks a large picture badly, so it gets the side, in pixels, that
+/// its notification area draws at this screen scale. A Linux panel (0) and the macOS menu bar (18, its
+/// size in points) scale one picture themselves, each with the air around it that suits it.
+#[must_use]
+pub fn tray_icon_size(windows: bool, apple: bool, scale: f64) -> i32 {
+    if apple {
+        return 18;
+    }
+    if !windows {
+        return 0;
+    }
+    let wanted = (16.0 * scale).round();
+    [16_u16, 20, 24, 32]
+        .into_iter()
+        .find(|&side| f64::from(side) >= wanted)
+        .unwrap_or(64)
+        .into()
+}
+
+/// Gives the tray the picture that fits a screen with this scale.
+pub fn fit_tray_icon(tray: &AppTray, scale: f64) {
+    let size = tray_icon_size(cfg!(windows), cfg!(target_vendor = "apple"), scale);
+    tray.global::<TrayState>().set_icon_size(size);
+}
+
+/// Gives the window the title bar and taskbar pictures drawn for its screen's scale, out of the
+/// program's own icon (number 1 in `packaging/windows/passvault.rc`).
+#[cfg(windows)]
+pub fn fit_window_icons(window: &winit::window::Window, scale: f64) {
+    use winit::platform::windows::{IconExtWindows as _, WindowExtWindows as _};
+    let icon = |side: u32| {
+        let side = winit::dpi::LogicalSize::new(side, side).to_physical::<u32>(scale);
+        winit::window::Icon::from_resource(1, Some(side)).ok()
+    };
+    window.set_window_icon(icon(16));
+    window.set_taskbar_icon(icon(32));
+}
+
+/// Elsewhere the window system scales the window's icon itself, or takes the desktop file's.
+#[cfg(not(windows))]
+pub fn fit_window_icons(_window: &winit::window::Window, _scale: f64) {}
 
 /// Whether the window system says the window is minimised (a hidden window is not).
 #[must_use]
@@ -524,6 +575,28 @@ mod tests {
         width: 1400.0,
         height: 900.0,
     };
+
+    #[test]
+    fn windows_gets_the_tray_picture_drawn_for_the_screen_scale() {
+        for (scale, side) in [
+            (1.0, 16),
+            (1.25, 20),
+            (1.5, 24),
+            (1.75, 32),
+            (2.0, 32),
+            (3.0, 64),
+        ] {
+            assert_eq!(tray_icon_size(true, false, scale), side, "scale {scale}");
+        }
+    }
+
+    #[test]
+    fn linux_panels_and_the_macos_menu_bar_get_their_own_picture_at_any_scale() {
+        for scale in [1.0, 2.0] {
+            assert_eq!(tray_icon_size(false, false, scale), 0);
+            assert_eq!(tray_icon_size(false, true, scale), 18);
+        }
+    }
 
     #[test]
     fn a_window_is_centred_on_its_monitor() {

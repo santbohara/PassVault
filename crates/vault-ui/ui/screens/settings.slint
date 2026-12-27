@@ -1,6 +1,7 @@
 import { Theme, RowDensity } from "../theme.slint";
 import { Palettes, Scheme } from "../palettes.slint";
 import { Icon } from "../icons.slint";
+import { PvLogo } from "../components/logo.slint";
 import { PvButton } from "../components/button.slint";
 import { PvField, PvPasswordField } from "../components/field.slint";
 import { PvScroll } from "../components/scroll.slint";
@@ -415,13 +416,7 @@ export component SettingsDialog inherits PvModal {
                     padding-top: 14px;
                     HorizontalLayout {
                         spacing: 12px;
-                        Rectangle {
-                            width: 44px;
-                            height: 44px;
-                            border-radius: 12px;
-                            background: Theme.accent;
-                            Icon { name: "shield-check"; size: 22px; color: Theme.accent-fg; x: 11px; y: 11px; }
-                        }
+                        PvLogo { size: 48px; }
                         VerticalLayout {
                             alignment: center;
                             spacing: 2px;

@@ -19,7 +19,10 @@ data="$work/data"
 install -Dm755 "$bindir/passvault" "$data/usr/bin/passvault"
 install -Dm755 "$bindir/pvault" "$data/usr/bin/pvault"
 install -Dm644 "$here/passvault.desktop" "$data/usr/share/applications/passvault.desktop"
-install -Dm644 "$here/passvault.png" "$data/usr/share/icons/hicolor/256x256/apps/passvault.png"
+# Every icon size the desktop may ask for (made by tools/gen_app_icon.py).
+for icon in "$here"/icons/hicolor/*/apps/passvault.*; do
+  install -Dm644 "$icon" "$data/usr/share/icons/${icon#"$here"/icons/}"
+done
 install -Dm644 "$root/README.md" "$data/usr/share/doc/passvault/README.md"
 install -Dm644 "$root/LICENSE" "$data/usr/share/doc/passvault/copyright"
 

@@ -148,6 +148,19 @@ jobs:
           tool="$(packaging/linux/fetch-appimagetool.sh "${APPIMAGE_ARCH}" "${RUNNER_TEMP}/appimagetool")"
           APPIMAGETOOL="${tool}" packaging/linux/build-appimage.sh "${version}" "${APPIMAGE_ARCH}" target/release dist
           packaging/linux/check-appimage.sh "dist/PassVault-${version}-${APPIMAGE_ARCH}.AppImage"
+      - name: macOS application bundle
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "vault-core") | .version')"
+          packaging/macos/make-app.sh "${version}-ci.${GITHUB_RUN_NUMBER}" target/release dist
+          plutil -lint dist/PassVault.app/Contents/Info.plist
+          codesign --verify --strict dist/PassVault.app
+          # Fails if the icon file is not a well-formed .icns.
+          iconutil --convert iconset --output "${RUNNER_TEMP}/passvault.iconset" dist/PassVault.app/Contents/Resources/passvault.icns
+          # Uploading a folder would lose the program's permission to run, so upload an archive.
+          COPYFILE_DISABLE=1 tar -C dist -czf dist/PassVault-app.tar.gz PassVault.app
+          rm -rf dist/PassVault.app
       - name: Windows installer (Inno Setup)
         if: runner.os == 'Windows'
         shell: pwsh

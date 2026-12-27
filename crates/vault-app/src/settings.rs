@@ -465,7 +465,7 @@ impl Paths {
     /// [`Paths::detect`] with the two folders passed in, so it can be tested.
     #[must_use]
     pub fn resolve(exe_dir: Option<&Path>, config_dir: Option<&Path>) -> Self {
-        if let Some(dir) = exe_dir
+        if let Some(dir) = exe_dir.map(program_folder)
             && dir.join("portable.flag").is_file()
         {
             return Self {
@@ -491,6 +491,19 @@ impl Paths {
                 .to_owned()
         }
     }
+}
+
+/// The folder that counts as "next to the program". On macOS the program sits inside
+/// `PassVault.app/Contents/MacOS`, so it is the folder that holds the bundle: that is where the user can
+/// put a file beside what they see, without opening the bundle up.
+fn program_folder(exe_dir: &Path) -> &Path {
+    exe_dir
+        .ends_with("Contents/MacOS")
+        .then(|| exe_dir.parent().and_then(Path::parent))
+        .flatten()
+        .filter(|bundle| bundle.extension().is_some_and(|e| e == "app"))
+        .and_then(Path::parent)
+        .unwrap_or(exe_dir)
 }
 
 /// What loading found.
@@ -670,6 +683,17 @@ mod tests {
         assert_eq!(portable.settings_file, dir.join("passvault-settings.json"));
         assert!(portable.note().contains("Portable"));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_program_in_a_macos_bundle_is_portable_by_a_flag_beside_the_bundle() {
+        let dir = Path::new("usb");
+        let inside = dir.join("PassVault.app").join("Contents").join("MacOS");
+        assert_eq!(program_folder(&inside), dir);
+        // Anything that only looks a little like a bundle is an ordinary folder.
+        let plain = dir.join("Contents").join("MacOS");
+        assert_eq!(program_folder(&plain), plain);
+        assert_eq!(program_folder(dir), dir);
     }
 
     #[test]

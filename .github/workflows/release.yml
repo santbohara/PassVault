@@ -134,11 +134,16 @@ jobs:
           name="passvault-${TAG}-${{ matrix.name }}"
           mkdir -p "stage/${name}" dist
           cp target/release/passvault target/release/pvault LICENSE README.md "stage/${name}/"
-          # The desktop entry and icon let a Linux desktop show PassVault in its menu and taskbar.
+          # The desktop entry and icons let a Linux desktop show PassVault in its menu and taskbar.
           if [ "${RUNNER_OS}" = "Linux" ]; then
-            cp packaging/linux/passvault.desktop packaging/linux/passvault.png "stage/${name}/"
+            cp -r packaging/linux/passvault.desktop packaging/linux/icons "stage/${name}/"
           fi
-          tar -C stage -czf "dist/${name}.tar.gz" "${name}"
+          # On macOS the desktop app goes into an application bundle, which carries its icon.
+          if [ "${RUNNER_OS}" = "macOS" ]; then
+            packaging/macos/make-app.sh "${TAG#v}" target/release "stage/${name}"
+            rm "stage/${name}/passvault"
+          fi
+          COPYFILE_DISABLE=1 tar -C stage -czf "dist/${name}.tar.gz" "${name}"
 
       - name: Package (Windows)
         if: runner.os == 'Windows'

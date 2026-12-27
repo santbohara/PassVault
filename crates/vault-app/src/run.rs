@@ -42,11 +42,13 @@ pub fn run() -> Result<(), String> {
     };
 
     let placed_ui = Rc::new(OnceCell::new());
+    let placed_tray = Rc::new(OnceCell::new());
     let mut selector = slint::BackendSelector::new()
         .backend_name("winit".into())
-        .with_winit_window_attributes_hook(window_identity)
+        .with_winit_window_attributes_hook(program_icon)
         .with_winit_custom_application_handler(PlaceAtStart {
             ui: Rc::clone(&placed_ui),
+            tray: Rc::clone(&placed_tray),
         });
     if let Some(renderer) =
         default_renderer(cfg!(windows), std::env::var_os("SLINT_BACKEND").as_deref())
@@ -56,6 +58,11 @@ pub fn run() -> Result<(), String> {
     selector
         .select()
         .map_err(|e| format!("cannot start the window system: {e}"))?;
+    // The name by which Linux desktops match the window to `packaging/linux/passvault.desktop`, and so to
+    // the icon in the title bar and taskbar. It has to be set this way: on Wayland a window hidden in the
+    // tray is destroyed, and only this name is given again to the window Slint builds in its place.
+    // Failing would only cost the icon, so it does not stop the program.
+    let _ = slint::set_xdg_app_id("passvault");
     let ui = AppWindow::new().map_err(|e| format!("cannot open the window: {e}"))?;
     // Only set here, so this cannot fail.
     let _ = placed_ui.set(ui.as_weak());
@@ -66,6 +73,10 @@ pub fn run() -> Result<(), String> {
     let tray = AppTray::new().map_err(|e| format!("cannot create the tray icon: {e}"))?;
     let tray = Rc::new(tray);
     wire_tray(&app, &ui, &tray);
+    // Until the screen's scale is known.
+    crate::window::fit_tray_icon(&tray, 1.0);
+    // As for the window above.
+    let _ = placed_tray.set(tray.as_weak());
 
     // Window events: any input counts as activity, and minimising may lock.
     let activity = app.borrow().activity.clone();
@@ -74,6 +85,7 @@ pub fn run() -> Result<(), String> {
     let was_minimized = Cell::new(false);
     let fresh_ui = ui.as_weak();
     let fresh = Cell::new(true);
+    let scaled_tray = tray.as_weak();
     ui.window().on_winit_window_event(move |window, event| {
         use winit::event::WindowEvent as W;
         // The first event means the real window now exists (only the event loop creates it): finish
@@ -86,8 +98,18 @@ pub fn run() -> Result<(), String> {
             crate::window::centre(&ui);
             crate::window::sync_title_bar(&ui);
             update_minimize_hint(&ui);
+            ui.window().with_winit_window(|w| {
+                fit_icons(scaled_tray.upgrade().as_ref(), w, w.scale_factor());
+            });
         }
         match event {
+            // Moved to a screen with another scale, or the scale was changed: other pictures fit now.
+            W::ScaleFactorChanged { scale_factor, .. } => {
+                let scale = *scale_factor;
+                window.with_winit_window(|w| {
+                    fit_icons(scaled_tray.upgrade().as_ref(), w, scale);
+                });
+            }
             W::KeyboardInput { .. }
             | W::CursorMoved { .. }
             | W::MouseInput { .. }
@@ -191,43 +213,28 @@ fn default_renderer(windows: bool, slint_backend: Option<&OsStr>) -> Option<&'st
     (windows && !chosen_by_user).then_some("software")
 }
 
-/// What the window system is told about the window when it creates it: the name or icon by which the
-/// desktop knows it.
-fn window_identity(attrs: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
-    taskbar_icon(name_window(attrs))
+/// Cuts the tray picture and the window's icons for a screen with this scale.
+fn fit_icons(tray: Option<&AppTray>, window: &winit::window::Window, scale: f64) {
+    if let Some(tray) = tray {
+        crate::window::fit_tray_icon(tray, scale);
+    }
+    crate::window::fit_window_icons(window, scale);
 }
 
-/// Windows keeps two icons per window: the small one in the title bar, which the interface's `icon` sets,
-/// and the big one that the taskbar and Alt+Tab draw, which nothing sets unless the program asks. The big
-/// one comes from the program's own icon (number 1 in `packaging/windows/passvault.rc`).
+/// Windows keeps two icons per window: the small one in the title bar, and the big one that the taskbar
+/// and Alt+Tab draw. Both come from the program's own icon (number 1 in
+/// `packaging/windows/passvault.rc`); once the window exists they are cut again for its screen's scale
+/// (see `window::fit_window_icons`).
 #[cfg(windows)]
-fn taskbar_icon(attrs: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+fn program_icon(attrs: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
     use winit::platform::windows::{IconExtWindows as _, WindowAttributesExtWindows as _};
-    attrs.with_taskbar_icon(winit::window::Icon::from_resource(1, None).ok())
+    let icon = winit::window::Icon::from_resource(1, None).ok();
+    attrs.with_window_icon(icon.clone()).with_taskbar_icon(icon)
 }
 
-/// Elsewhere the taskbar uses the window's icon or, on Linux, the desktop file's.
+/// Elsewhere the taskbar uses the window's icon (the interface's `icon`) or, on Linux, the desktop file's.
 #[cfg(not(windows))]
-fn taskbar_icon(attrs: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
-    attrs
-}
-
-/// Names the window "passvault" so the desktop can match it to `packaging/linux/passvault.desktop` and
-/// show that file's icon in the taskbar. Only the Linux window systems (Wayland and X11) have such a
-/// name; winit does not even compile their extension traits on Windows or macOS.
-#[cfg(all(unix, not(target_vendor = "apple")))]
-fn name_window(attrs: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
-    use winit::platform::{wayland::WindowAttributesExtWayland, x11::WindowAttributesExtX11};
-    WindowAttributesExtX11::with_name(
-        WindowAttributesExtWayland::with_name(attrs, "passvault", "passvault"),
-        "passvault",
-        "passvault",
-    )
-}
-
-/// Windows and macOS take the window's identity from the program itself, so there is nothing to set.
-#[cfg(not(all(unix, not(target_vendor = "apple"))))]
-fn name_window(attrs: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+fn program_icon(attrs: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
     attrs
 }
 
