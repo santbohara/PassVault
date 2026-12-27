@@ -56,11 +56,11 @@ Commit identity used so far: the GitHub noreply address.
    `crates/vault-app/build.rs`; the taskbar icon is set from it when the window is created. Slint creates
    the real window only once the event loop runs, so anything that needs it must wait for the first window
    event (see `run.rs`); an earlier version called it too early and silently did nothing. Original item: Written, not yet run on GitHub. `release.yml` now builds `passvault` and `pvault`
-   in every archive (Linux archives also carry the desktop file and icon), and `ci.yml` has a `gui-build`
-   job that builds both on Windows, Linux and macOS for pushes to `main` and "Run workflow", keeping them as
+   in every archive (Linux archives also carry the desktop file and icon), and `packages.yml` has a `gui-build`
+   job that builds both on Windows, Linux and macOS for pull requests that change the packaging and for "Run workflow", keeping them as
    `passvault-ci-<system>` artifacts for 7 days (see `RELEASING.md`). To do: push, watch the first run and
-   fix what it shows. Left over: macOS ships a bare program (no
-   `.app`), and the app is never started on a runner. Optional: xvfb run plus a check that no internet
+   fix what it shows. Left over: the app is never started on a runner
+   (macOS ships `PassVault.app` since v0.5.1). Optional: xvfb run plus a check that no internet
    socket is opened. Do not push a tag without asking.
 5. **Docs.** README, CHANGELOG (M2 under Unreleased), PLAN.md status,
    THREAT_MODEL.md (D-Bus on Linux, secrets typed into the UI stay in memory,
