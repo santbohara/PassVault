@@ -6,14 +6,15 @@ Nobody uploads files by hand.
 
 ## Cutting a release
 
-1. Make sure `main` is green in CI.
+1. Put the version change (steps 2 and 3) in the pull request that holds the last change going into the
+   release, so that everything is tested in one run. If that one is already merged, open one for it.
 2. Set the new version in the root `Cargo.toml` (`[workspace.package] version`) and run
    `cargo check` so `Cargo.lock` follows.
 3. Move the items under `## [Unreleased]` in `CHANGELOG.md` to a new `## [X.Y.Z] - YYYY-MM-DD` section.
    The release notes are taken from that section, and the workflow fails if it is missing.
-4. `main` only takes changes through a pull request. Commit on a branch
-   (`git switch -c release-vX.Y.Z && git commit -am "Release vX.Y.Z"`), push it, open a pull request,
-   merge it once its checks have passed, and wait for CI on `main`.
+4. `main` only takes changes through a pull request. Commit on a branch, push it, open a pull request
+   and merge it once its checks have passed. Nothing runs again on `main`. If another pull request was
+   merged after those checks ran, run **CI** on `main` by hand first (Actions, CI, Run workflow).
 5. Update your copy (`git switch main && git pull`), then tag and push:
 
    ```bash
@@ -63,15 +64,16 @@ writes.
 A pre-release tag such as `v0.5.0-rc.1` becomes version `0.5.0~rc.1` in the `.deb` and release `0.rc.1` in
 the `.rpm`, so the final release replaces it.
 
-The package scripts are checked on every push to `main` by the CI workflow (it builds the `.deb`, `.rpm`,
-the macOS app bundle and the Windows installer and uploads them with the test build), so a broken script is found before a tag.
+A pull request that changes the packaging runs the **Packages** workflow, which builds the `.deb`,
+`.rpm`, AppImage, macOS app bundle and Windows installer, so a broken script is found before a tag.
 A package cannot remove a user's own autostart entry; a leftover entry points at a program that is gone and
 is ignored by the desktop. The Windows uninstaller removes it.
 
 ## Trying a build without a tag
 
-The **CI** workflow (`ci.yml`) builds the same two programs on Windows, Linux and macOS for every push to
-`main`, and on demand: open the repository's **Actions** tab, choose **CI**, press **Run workflow**, and
+The **Packages** workflow (`packages.yml`) builds the two programs and their installers on Windows,
+Linux and macOS on demand: open the repository's **Actions** tab, choose **Packages**, press
+**Run workflow**, and
 download the `passvault-ci-<system>` file at the bottom of the finished run. These are test builds,
 kept for 7 days: unsigned, no checksums, no attestation. Share only files from a real release.
 

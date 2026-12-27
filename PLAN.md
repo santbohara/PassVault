@@ -256,7 +256,7 @@ PassVault/
 │  │   ui/*.slint  (tokens.slint, components/, screens/)
 │  └─ pvault-cli/             # tiny headless tool: verify / convert / fuzz-harness / CI smoke tests
 ├─ fuzz/                      # cargo-fuzz targets: parse_header, decrypt_payload, kdbx_import, csv_import
-└─ .github/workflows/  ci.yml  release.yml  audit.yml
+└─ .github/workflows/  ci.yml  packages.yml  release.yml  scheduled.yml
 ```
 
 Key crates (all pure Rust unless noted): `argon2`, `chacha20poly1305`, `hkdf`, `sha2`, `zeroize`, `secrecy`,
@@ -296,7 +296,7 @@ Azure Trusted Signing (Windows), Apple Developer account $99/yr (macOS). Decisio
 
 ## 8. GitHub CI/CD
 
-**`ci.yml`** (every push / PR): `fmt` → `clippy -D warnings` → `test` on win/linux/mac → `cargo-deny` →
+**`ci.yml`** (every pull request, and by hand; `packages.yml` builds the installers when the packaging changes): `fmt` → `clippy -D warnings` → `test` on win/linux/mac → `cargo-deny` →
 `cargo-audit` → 60 s fuzz smoke → Linux no-network `strace` test. Nightly job runs fuzzers for 30 min.
 
 **`release.yml`** — fires on tag `v*.*.*`:
