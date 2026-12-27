@@ -4,6 +4,9 @@
 export global TrayState {
     in property <bool> visible: true;
     in property <bool> can-lock: false;
+    /// Which picture to hand to the system: its side in pixels on Windows, 0 for a Linux panel, 18 for the
+    /// macOS menu bar (see vault-app `tray_icon_size`).
+    in property <int> icon-size: 64;
     callback open();
     callback lock();
     callback generate();
@@ -13,7 +16,13 @@ export global TrayState {
 }
 
 export component AppTray inherits SystemTrayIcon {
-    icon: @image-url("../assets/tray-64.png");
+    icon: TrayState.icon-size == 0 ? @image-url("../assets/tray-panel.png")
+        : TrayState.icon-size <= 16 ? @image-url("../assets/tray-16.png")
+        : TrayState.icon-size == 18 ? @image-url("../assets/tray-mac.png")
+        : TrayState.icon-size <= 20 ? @image-url("../assets/tray-20.png")
+        : TrayState.icon-size <= 24 ? @image-url("../assets/tray-24.png")
+        : TrayState.icon-size <= 32 ? @image-url("../assets/tray-32.png")
+        : @image-url("../assets/tray-64.png");
     tooltip: "PassVault";
     visible: TrayState.visible;
     clicked => { TrayState.activated(); }

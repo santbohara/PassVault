@@ -7,6 +7,21 @@ tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Changed
+- **On macOS the app is now `PassVault.app`**, so Finder and the Dock show its icon. `pvault` stays beside
+  it. A `portable.flag` goes beside the app.
+
+### Fixed
+- **The title bar and taskbar keep PassVault's icon** after the window comes back from the tray (on
+  Wayland it turned into a generic one).
+- **Icons are no longer larger than their neighbours** in the taskbar, menus, tray and menu bar, each
+  sized the way its system sizes icons.
+- **One icon everywhere.** The unlock, welcome and About screens showed a different drawing in the accent
+  colour; they now show the same logo as the window, taskbar, tray and menus, whatever the palette.
+- **Sharp icons at every size.** Linux packages install all sizes instead of only 256 px, Windows gets the
+  sizes for 125% and 150% screens, the tray picture fits the screen scale on Windows, and the Windows title
+  bar and taskbar use the sizes built into the program.
+
 ## [0.5.0] - 2026-12-24
 
 Colour palettes, a simpler and calmer interface, and no more ways to lose what you typed.

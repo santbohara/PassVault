@@ -20,8 +20,10 @@ app="$work/PassVault.AppDir"
 install -Dm755 "$bindir/passvault" "$app/usr/bin/passvault"
 install -Dm755 "$bindir/pvault" "$app/usr/bin/pvault"
 install -Dm644 "$here/passvault.desktop" "$app/passvault.desktop"
-install -Dm644 "$here/passvault.png" "$app/passvault.png"
-install -Dm644 "$here/passvault.png" "$app/usr/share/icons/hicolor/256x256/apps/passvault.png"
+install -Dm644 "$here/icons/hicolor/256x256/apps/passvault.png" "$app/passvault.png"
+for icon in "$here"/icons/hicolor/*/apps/passvault.*; do
+  install -Dm644 "$icon" "$app/usr/share/icons/${icon#"$here"/icons/}"
+done
 install -Dm644 "$here/passvault.desktop" "$app/usr/share/applications/passvault.desktop"
 ln -s passvault.png "$app/.DirIcon"
 cat > "$app/AppRun" <<'APPRUN'

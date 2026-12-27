@@ -22,7 +22,8 @@ rpmrel="${rpmrel//-/.}"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 stage="$work/stage"; mkdir -p "$stage"
 cp "$bindir/passvault" "$bindir/pvault" "$stage/"
-cp "$here/passvault.desktop" "$here/passvault.png" "$root/README.md" "$root/LICENSE" "$stage/"
+cp "$here/passvault.desktop" "$root/README.md" "$root/LICENSE" "$stage/"
+cp -r "$here/icons" "$stage/"
 
 rpmbuild -bb "$here/passvault.spec" \
   --target "${arch}-linux" \

@@ -33,7 +33,9 @@ tool (pvault).
 install -Dm755 %{pv_stage}/passvault %{buildroot}%{_bindir}/passvault
 install -Dm755 %{pv_stage}/pvault %{buildroot}%{_bindir}/pvault
 install -Dm644 %{pv_stage}/passvault.desktop %{buildroot}%{_datadir}/applications/passvault.desktop
-install -Dm644 %{pv_stage}/passvault.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/passvault.png
+for icon in %{pv_stage}/icons/hicolor/*/apps/passvault.*; do
+  install -Dm644 "$icon" "%{buildroot}%{_datadir}/icons/${icon#%{pv_stage}/icons/}"
+done
 install -Dm644 %{pv_stage}/README.md %{buildroot}%{_docdir}/passvault/README.md
 install -Dm644 %{pv_stage}/LICENSE %{buildroot}%{_licensedir}/passvault/LICENSE
 
@@ -41,7 +43,7 @@ install -Dm644 %{pv_stage}/LICENSE %{buildroot}%{_licensedir}/passvault/LICENSE
 %{_bindir}/passvault
 %{_bindir}/pvault
 %{_datadir}/applications/passvault.desktop
-%{_datadir}/icons/hicolor/256x256/apps/passvault.png
+%{_datadir}/icons/hicolor/*/apps/passvault.*
 %doc %{_docdir}/passvault/README.md
 %license %{_licensedir}/passvault/LICENSE
 

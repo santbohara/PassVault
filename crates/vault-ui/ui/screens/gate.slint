@@ -5,6 +5,7 @@ import { PvField, PvPasswordField } from "../components/field.slint";
 import { Banner, FieldLabel, HRule } from "../components/controls.slint";
 import { MenuFrame, MenuLine, MenuRule } from "../components/menu.slint";
 import { Gate } from "../state.slint";
+import { PvLogo } from "../components/logo.slint";
 
 /// The brand mark at the top of the unlock and welcome screens.
 component Brand inherits VerticalLayout {
@@ -13,13 +14,7 @@ component Brand inherits VerticalLayout {
     spacing: 10px;
     HorizontalLayout {
         alignment: center;
-        Rectangle {
-            width: 52px;
-            height: 52px;
-            border-radius: 14px;
-            background: Theme.accent;
-            Icon { name: "shield-check"; size: 26px; color: Theme.accent-fg; x: 13px; y: 13px; }
-        }
+        PvLogo { size: 60px; }
     }
     VerticalLayout {
         spacing: 4px;

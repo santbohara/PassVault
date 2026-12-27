@@ -1,0 +1,8 @@
+// The app's mark: the same drawing as the window, tray and launcher icons, all of them made by
+// tools/gen_app_icon.py. It keeps its own two colours whatever the palette or accent.
+export component PvLogo inherits Image {
+    in property <length> size: 60px;
+    source: @image-url("../../assets/logo.svg");
+    width: root.size;
+    height: root.size;
+}

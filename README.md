@@ -37,13 +37,17 @@ Download the file for your system from the [Releases](../../releases) page:
 | Debian, Ubuntu, Mint | `passvault_…_amd64.deb` or `_arm64.deb` | `sudo apt install ./passvault_….deb` (remove with `sudo apt remove passvault`). |
 | Fedora, openSUSE, RHEL | `passvault-….x86_64.rpm` or `.aarch64.rpm` | `sudo dnf install ./passvault-….rpm` (remove with `sudo dnf remove passvault`). |
 | Any Linux | `PassVault-….AppImage` (x86_64 or aarch64) | No install: `chmod +x PassVault-*.AppImage`, then run it. |
-| Any Linux | `…-linux-x64.tar.gz` or `-arm64` | Unpack and run `passvault`; the folder also holds a desktop entry and icon. |
-| macOS | `…-macos-arm64.tar.gz` | Unpack and run `passvault`. |
+| Any Linux | `…-linux-x64.tar.gz` or `-arm64` | Unpack and run `passvault`; the folder also holds a desktop entry and icons. |
+| macOS | `…-macos-arm64.tar.gz` | Unpack, then open `PassVault.app`. |
 
 Each release lists checksums (`SHA256SUMS`), and releases made from a public repository also carry build
 attestations; how to check them, and why Windows and macOS warn about unsigned programs, is in
 [`docs/RELEASING.md`](docs/RELEASING.md). To keep the settings next to the program instead of in your user
-folder, put an empty file called `portable.flag` beside it.
+folder, put an empty file called `portable.flag` beside it (on macOS, beside `PassVault.app`).
+
+On Linux the taskbar and application menu take PassVault's icon from the desktop entry. The `.deb` and
+`.rpm` install it for you; with the AppImage or the `.tar.gz` you see a generic icon until the entry and
+icons are in your user folder (see [`docs/RELEASING.md`](docs/RELEASING.md)).
 
 To open PassVault each time you sign in, turn on **Start PassVault when I sign in** in Settings > Window
 and tray (and **Start minimised** there to keep it in the tray, locked). It works however you installed
