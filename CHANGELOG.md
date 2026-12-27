@@ -9,7 +9,8 @@ tag as the GitHub Release notes.
 
 ### Changed
 - **On macOS the app is now `PassVault.app`**, so Finder and the Dock show its icon. `pvault` stays beside
-  it. A `portable.flag` goes beside the app.
+  it. A `portable.flag` goes beside the app. If **Start PassVault when I sign in** was on, switch it off
+  and on once so that it starts the app from its new place.
 
 ### Fixed
 - **The title bar and taskbar keep PassVault's icon** after the window comes back from the tray (on
