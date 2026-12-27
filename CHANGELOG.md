@@ -7,6 +7,10 @@ tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-27
+
+One logo everywhere, sized for each system, and kept when the window comes back from the tray.
+
 ### Changed
 - **On macOS the app is now `PassVault.app`**, so Finder and the Dock show its icon. `pvault` stays beside
   it. A `portable.flag` goes beside the app. If **Start PassVault when I sign in** was on, switch it off
@@ -281,7 +285,8 @@ First tagged build. Foundations only; there is no graphical application yet.
   `SHA256SUMS` and build-provenance attestations.
 - Project documents: plan, threat model, releasing guide, security policy, GPL-3.0-only license.
 
-[Unreleased]: https://github.com/santbohara/PassVault/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/santbohara/PassVault/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/santbohara/PassVault/releases/tag/v0.5.1
 [0.5.0]: https://github.com/santbohara/PassVault/releases/tag/v0.5.0
 [0.4.0]: https://github.com/santbohara/PassVault/releases/tag/v0.4.0
 [0.3.0]: https://github.com/santbohara/PassVault/releases/tag/v0.3.0
